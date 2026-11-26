@@ -103,3 +103,36 @@ export function restoreBlock(db: SQLiteDatabase, b: Block) {
     b.sort
   );
 }
+
+// Вставить блок сразу после указанного (там, где сейчас курсор). afterId = null — в конец.
+export async function insertBlockAfter<T extends BlockType>(
+  db: SQLiteDatabase,
+  pageId: number,
+  afterId: number | null,
+  type: T,
+  data: BlockData[T]
+) {
+  if (afterId == null) return addBlock(db, pageId, type, data);
+  let id = 0;
+  await db.withTransactionAsync(async () => {
+    const after = await db.getFirstAsync<{ sort: number }>(
+      'SELECT sort FROM blocks WHERE id = ? AND page_id = ?',
+      afterId,
+      pageId
+    );
+    if (!after) {
+      id = await addBlock(db, pageId, type, data);
+      return;
+    }
+    await db.runAsync('UPDATE blocks SET sort = sort + 1 WHERE page_id = ? AND sort > ?', pageId, after.sort);
+    const res = await db.runAsync(
+      'INSERT INTO blocks (page_id, type, content, sort) VALUES (?, ?, ?, ?)',
+      pageId,
+      type,
+      JSON.stringify(data),
+      after.sort + 1
+    );
+    id = res.lastInsertRowId;
+  });
+  return id;
+}

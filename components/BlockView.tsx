@@ -8,6 +8,7 @@ import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
 import { hand, PAPER, PAPER_SHADOW, textOn } from '../constants/palette';
 import { hapticTap, playSound } from '../lib/feedback';
 import { MediaViewer } from './MediaViewer';
+import { extractUrl } from '../lib/linkPreview';
 import { ColorPopover, type Anchor } from './ColorPopover';
 import { PressableScale } from './PressableScale';
 
@@ -16,27 +17,26 @@ type Props = {
   autoFocus?: boolean;
   onChange: (data: unknown) => void;
   onMenu: () => void;
+  /** блок получил фокус — новые блоки из «+» вставятся после него */
+  onFocus?: () => void;
+  /** в текст вставили ссылку — превратить её в карточку */
+  onPasteLink?: (url: string) => void;
 };
 
 // Один блок на странице: слева содержимое, справа ⋮ для меню
-export function BlockView({ block, autoFocus, onChange, onMenu }: Props) {
+export function BlockView({ block, autoFocus, onChange, onMenu, onFocus, onPasteLink }: Props) {
+  const p = { block, autoFocus, onChange, onFocus };
   return (
     <View className="flex-row items-start">
       <View className="flex-1">
-        {block.type === 'text' && <TextBlock block={block} autoFocus={autoFocus} onChange={onChange} />}
-        {block.type === 'heading' && (
-          <HeadingBlock block={block} autoFocus={autoFocus} onChange={onChange} />
-        )}
-        {block.type === 'sticker' && (
-          <StickerBlock block={block} autoFocus={autoFocus} onChange={onChange} />
-        )}
-        {block.type === 'checklist' && (
-          <ChecklistBlock block={block} autoFocus={autoFocus} onChange={onChange} />
-        )}
+        {block.type === 'text' && <TextBlock {...p} onPasteLink={onPasteLink} />}
+        {block.type === 'heading' && <HeadingBlock {...p} />}
+        {block.type === 'sticker' && <StickerBlock {...p} />}
+        {block.type === 'checklist' && <ChecklistBlock {...p} />}
         {block.type === 'link' && <LinkBlock block={block} />}
         {block.type === 'image' && <ImageBlock block={block} />}
         {block.type === 'video' && <VideoBlock block={block} />}
-        {block.type === 'code' && <CodeBlock block={block} autoFocus={autoFocus} onChange={onChange} />}
+        {block.type === 'code' && <CodeBlock {...p} />}
       </View>
       <Pressable onPress={onMenu} hitSlop={10} className="ml-1 px-1.5 py-2">
         <Text style={{ color: PAPER.inkSoft, fontSize: 18 }}>⋮</Text>
@@ -45,35 +45,64 @@ export function BlockView({ block, autoFocus, onChange, onMenu }: Props) {
   );
 }
 
-type InnerProps = { block: Block; autoFocus?: boolean; onChange: (data: unknown) => void };
+type InnerProps = {
+  block: Block;
+  autoFocus?: boolean;
+  onChange: (data: unknown) => void;
+  onFocus?: () => void;
+};
 
-function TextBlock({ block, autoFocus, onChange }: InnerProps) {
+function TextBlock({
+  block,
+  autoFocus,
+  onChange,
+  onFocus,
+  onPasteLink,
+}: InnerProps & { onPasteLink?: (url: string) => void }) {
   const [text, setText] = useState(parseBlock<'text'>(block).text ?? '');
+  // при автофокусе ставим курсор в конец уже набранного текста
+  const [sel, setSel] = useState<{ start: number; end: number } | undefined>(() =>
+    autoFocus ? { start: text.length, end: text.length } : undefined
+  );
   const save = useDebouncedCallback((t: string) => onChange({ text: t } satisfies BlockData['text']));
   return (
     <TextInput
+      onFocus={onFocus}
       multiline
       autoFocus={autoFocus}
       value={text}
       onChangeText={(t) => {
+        // вставили ссылку (добавилось сразу много символов) — убираем её из текста и делаем карточку
+        if (onPasteLink && t.length - text.length > 6) {
+          const url = extractUrl(t);
+          if (url && !text.includes(url)) {
+            const cleaned = t.replace(url, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+            setText(cleaned);
+            save(cleaned);
+            onPasteLink(url);
+            return;
+          }
+        }
         setText(t);
         save(t);
       }}
+      selection={sel}
+      onSelectionChange={() => sel && setSel(undefined)}
       placeholder="Текст"
       placeholderTextColor={PAPER.line}
-      className="text-base"
-      style={{ color: PAPER.ink, lineHeight: 22, paddingVertical: 4 }}
+      style={{ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4 }}
     />
   );
 }
 
-function HeadingBlock({ block, autoFocus, onChange }: InnerProps) {
+function HeadingBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const [text, setText] = useState(parseBlock<'heading'>(block).text ?? '');
   const save = useDebouncedCallback((t: string) =>
     onChange({ text: t } satisfies BlockData['heading'])
   );
   return (
     <TextInput
+      onFocus={onFocus}
       autoFocus={autoFocus}
       value={text}
       onChangeText={(t) => {
@@ -94,7 +123,7 @@ function HeadingBlock({ block, autoFocus, onChange }: InnerProps) {
   );
 }
 
-function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
+function StickerBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const initial = parseBlock<'sticker'>(block);
   const [text, setText] = useState(initial.text ?? '');
   const [color, setColor] = useState(initial.color ?? '#FAC775');
@@ -113,6 +142,7 @@ function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
   return (
     <View className="rounded-xl p-3" style={{ backgroundColor: color, transform: [{ rotate }], ...PAPER_SHADOW }}>
       <TextInput
+        onFocus={onFocus}
         multiline
         autoFocus={autoFocus}
         value={text}
@@ -151,7 +181,7 @@ function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
   );
 }
 
-function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
+function ChecklistBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const [items, setItems] = useState<ChecklistItem[]>(
     parseBlock<'checklist'>(block).items ?? [{ text: '', done: false }]
   );
@@ -180,6 +210,7 @@ function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
             {item.done ? <Text style={{ color: PAPER.bg, fontSize: 12, lineHeight: 14 }}>✓</Text> : null}
           </Pressable>
           <TextInput
+            onFocus={onFocus}
             autoFocus={autoFocus && i === 0}
             value={item.text}
             onChangeText={(t) => update(items.map((it, k) => (k === i ? { ...it, text: t } : it)))}
@@ -310,7 +341,7 @@ function VideoBlock({ block }: { block: Block }) {
 }
 
 // Блок кода: моноширинный шрифт, язык и кнопка «Копировать»
-function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
+function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const initial = parseBlock<'code'>(block);
   const [code, setCode] = useState(initial.code ?? '');
   const [lang, setLang] = useState(initial.lang ?? 'js');
@@ -323,6 +354,7 @@ function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
         className="flex-row items-center justify-between px-3 py-1.5"
         style={{ backgroundColor: '#444441' }}>
         <TextInput
+          onFocus={onFocus}
           value={lang}
           onChangeText={(t) => {
             setLang(t);
@@ -346,6 +378,7 @@ function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
         </Pressable>
       </View>
       <TextInput
+        onFocus={onFocus}
         multiline
         autoFocus={autoFocus}
         value={code}

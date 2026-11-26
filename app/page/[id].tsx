@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -8,6 +8,7 @@ import * as Clipboard from 'expo-clipboard';
 import { deletePage, getPage, Page, restorePage, touchPage, trashPage, updatePageTitle } from '../../db/pages';
 import {
   addBlock,
+  insertBlockAfter,
   Block,
   BlockData,
   deleteBlock,
@@ -73,6 +74,13 @@ export default function PageScreen() {
 
   const [title, setTitle] = useState('');
   const [newBlockId, setNewBlockId] = useState<number | null>(null);
+  // блок, где сейчас курсор: новые блоки из «+» вставляются сразу после него
+  const focusedId = useRef<number | null>(null);
+  // поле «Пиши дальше…» в конце записи
+  const [draft, setDraft] = useState('');
+  const draftRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const draftLatest = useRef('');
+  const creatingDraft = useRef(false);
   const [dialog, setDialog] = useState<'tag' | 'link' | null>(null);
   const [linkInitial, setLinkInitial] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,7 +140,8 @@ export default function PageScreen() {
   const add = async (type: SimpleType) => {
     playSound('pencil');
     hapticTap();
-    const blockId = await addBlock(db, pageId, type, NEW_BLOCK[type]);
+    const blockId = await insertBlockAfter(db, pageId, focusedId.current, type, NEW_BLOCK[type]);
+    focusedId.current = blockId;
     setNewBlockId(blockId);
     touchPage(db, pageId);
   };
@@ -144,13 +153,28 @@ export default function PageScreen() {
     setDialog('link');
   };
 
+  // Ссылка, вставленная прямо в текст, — карточка сразу после этого текста
+  const addLinkAfter = async (afterId: number | null, url: string) => {
+    setBusy(true);
+    playSound('pencil');
+    try {
+      const preview = await fetchLinkPreview(url);
+      const id = await insertBlockAfter(db, pageId, afterId, 'link', preview);
+      focusedId.current = id;
+      touchPage(db, pageId);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addLink = async (text: string) => {
     const url = extractUrl(text) ?? text.trim();
     setDialog(null);
     setBusy(true);
     playSound('pencil');
     const preview = await fetchLinkPreview(url);
-    await addBlock(db, pageId, 'link', preview);
+    const linkId = await insertBlockAfter(db, pageId, focusedId.current, 'link', preview);
+    focusedId.current = linkId;
     touchPage(db, pageId);
     setBusy(false);
   };
@@ -161,7 +185,8 @@ export default function PageScreen() {
       const media = await pickMedia(kind);
       if (media) {
         playSound('attach');
-        await addBlock(db, pageId, kind === 'images' ? 'image' : 'video', media);
+        const mediaId = await insertBlockAfter(db, pageId, focusedId.current, kind === 'images' ? 'image' : 'video', media);
+        focusedId.current = mediaId;
         touchPage(db, pageId);
       }
     } catch (e) {
@@ -184,6 +209,38 @@ export default function PageScreen() {
       },
     });
   };
+
+  // Набрал первые буквы в «Пиши дальше…» — превращаем их в настоящий текстовый блок
+  const onDraftChange = async (t: string) => {
+    setDraft(t);
+    draftLatest.current = t;
+    if (!t || creatingDraft.current) return;
+    // вставили ссылку в пустое поле — сразу карточка (и текст рядом, если был)
+    const url = t.length > 6 ? extractUrl(t) : null;
+    if (url) {
+      creatingDraft.current = true;
+      setDraft('');
+      draftLatest.current = '';
+      const rest = t.replace(url, '').trim();
+      let after: number | null = null;
+      if (rest) after = await addBlock(db, pageId, 'text', { text: rest });
+      creatingDraft.current = false;
+      await addLinkAfter(after, url);
+      return;
+    }
+    creatingDraft.current = true;
+    const id = await addBlock(db, pageId, 'text', { text: t });
+    // если успел допечатать, пока блок создавался, — сохраняем всё
+    if (draftLatest.current !== t) await updateBlock(db, id, { text: draftLatest.current });
+    focusedId.current = id;
+    setNewBlockId(id);
+    setDraft('');
+    draftLatest.current = '';
+    creatingDraft.current = false;
+    touchPage(db, pageId);
+  };
+
+  const lastIsText = blocks.length > 0 && blocks[blocks.length - 1].type === 'text';
 
   const onAdd = (kind: AddKind) => {
     if (kind === 'link') openLinkDialog();
@@ -223,6 +280,9 @@ export default function PageScreen() {
           }}
           placeholder="Название записи"
           placeholderTextColor={PAPER.line}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => draftRef.current?.focus()}
           className="mb-2"
           style={{ color: PAPER.ink, paddingVertical: 2, ...hand(38) }}
         />
@@ -279,9 +339,32 @@ export default function PageScreen() {
                 touchPage(db, pageId);
               }}
               onMenu={() => blockMenu(b)}
+              onFocus={() => {
+                focusedId.current = b.id;
+              }}
+              onPasteLink={(url) => addLinkAfter(b.id, url)}
             />
           )}
         />
+
+        {/* Всегда есть где писать: в новой записи и после фото/видео/ссылки в конце */}
+        {!lastIsText ? (
+          <TextInput
+            ref={draftRef}
+            multiline
+            value={draft}
+            onChangeText={onDraftChange}
+            onFocus={() => {
+              focusedId.current = null;
+            }}
+            placeholder={blocks.length ? 'Пиши дальше…' : 'Начни писать…'}
+            placeholderTextColor={PAPER.line}
+            style={{ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, minHeight: 120, textAlignVertical: 'top' }}
+          />
+        ) : (
+          // запас места внизу; нажатие по пустому месту убирает клавиатуру
+          <Pressable style={{ minHeight: 120 }} onPress={() => Keyboard.dismiss()} />
+        )}
 
         {busy ? (
           <Text className="mb-3 text-center text-sm" style={{ color: PAPER.inkSoft }}>
@@ -289,11 +372,6 @@ export default function PageScreen() {
           </Text>
         ) : null}
 
-        {blocks.length === 0 && !busy ? (
-          <Text className="mt-6 text-center text-sm" style={{ color: PAPER.line }}>
-            Нажми «+» внизу, чтобы добавить текст, фото, ссылку…
-          </Text>
-        ) : null}
       </GHScrollView>
 
       <AddBlockMenu bottom={Math.max(insets.bottom, 8) + 16} disabled={busy} onPick={onAdd} />
