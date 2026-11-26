@@ -29,6 +29,7 @@ export default function RootLayout() {
           <Drawer.Screen name="section/[id]" options={{ title: '' }} />
           <Drawer.Screen name="folder/[id]" options={{ title: '' }} />
           <Drawer.Screen name="page/[id]" options={{ title: '' }} />
+          <Drawer.Screen name="share" options={{ title: 'Куда сохранить?' }} />
         </Drawer>
       </SQLiteProvider>
     </GestureHandlerRootView>

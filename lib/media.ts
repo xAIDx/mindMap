@@ -10,7 +10,7 @@ function mediaDir() {
 }
 
 // Копируем файл в папку приложения, чтобы он не пропал, если удалить его из галереи
-function saveToApp(uri: string) {
+export function saveToApp(uri: string) {
   const ext = uri.match(/\.[a-z0-9]{2,5}(?=$|\?)/i)?.[0] ?? '';
   const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
   const dest = new File(mediaDir(), name);
