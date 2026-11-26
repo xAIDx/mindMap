@@ -1,0 +1,320 @@
+import { useState } from 'react';
+import { Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import * as Clipboard from 'expo-clipboard';
+import { Block, BlockData, ChecklistItem, parseBlock } from '../db/blocks';
+import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
+import { nextColor, PAPER, textOn } from '../constants/palette';
+
+type Props = {
+  block: Block;
+  autoFocus?: boolean;
+  onChange: (data: unknown) => void;
+  onMenu: () => void;
+};
+
+// Один блок на странице: слева содержимое, справа ⋮ для меню
+export function BlockView({ block, autoFocus, onChange, onMenu }: Props) {
+  return (
+    <View className="mb-3 flex-row items-start">
+      <View className="flex-1">
+        {block.type === 'text' && <TextBlock block={block} autoFocus={autoFocus} onChange={onChange} />}
+        {block.type === 'heading' && (
+          <HeadingBlock block={block} autoFocus={autoFocus} onChange={onChange} />
+        )}
+        {block.type === 'sticker' && (
+          <StickerBlock block={block} autoFocus={autoFocus} onChange={onChange} />
+        )}
+        {block.type === 'checklist' && (
+          <ChecklistBlock block={block} autoFocus={autoFocus} onChange={onChange} />
+        )}
+        {block.type === 'link' && <LinkBlock block={block} />}
+        {block.type === 'image' && <ImageBlock block={block} />}
+        {block.type === 'video' && <VideoBlock block={block} />}
+        {block.type === 'code' && <CodeBlock block={block} autoFocus={autoFocus} onChange={onChange} />}
+      </View>
+      <Pressable onPress={onMenu} hitSlop={10} className="ml-1 px-1.5 py-2">
+        <Text style={{ color: PAPER.inkSoft, fontSize: 18 }}>⋮</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+type InnerProps = { block: Block; autoFocus?: boolean; onChange: (data: unknown) => void };
+
+function TextBlock({ block, autoFocus, onChange }: InnerProps) {
+  const [text, setText] = useState(parseBlock<'text'>(block).text ?? '');
+  const save = useDebouncedCallback((t: string) => onChange({ text: t } satisfies BlockData['text']));
+  return (
+    <TextInput
+      multiline
+      autoFocus={autoFocus}
+      value={text}
+      onChangeText={(t) => {
+        setText(t);
+        save(t);
+      }}
+      placeholder="Пиши здесь…"
+      placeholderTextColor={PAPER.line}
+      className="text-base"
+      style={{ color: PAPER.ink, lineHeight: 22, paddingVertical: 4 }}
+    />
+  );
+}
+
+function HeadingBlock({ block, autoFocus, onChange }: InnerProps) {
+  const [text, setText] = useState(parseBlock<'heading'>(block).text ?? '');
+  const save = useDebouncedCallback((t: string) =>
+    onChange({ text: t } satisfies BlockData['heading'])
+  );
+  return (
+    <TextInput
+      autoFocus={autoFocus}
+      value={text}
+      onChangeText={(t) => {
+        setText(t);
+        save(t);
+      }}
+      placeholder="ЗАГОЛОВОК"
+      placeholderTextColor={PAPER.line}
+      className="rounded-md px-3 py-1.5 text-center text-sm"
+      style={{
+        color: PAPER.ink,
+        letterSpacing: 2,
+        borderWidth: 1,
+        borderColor: PAPER.inkSoft,
+        textTransform: 'uppercase',
+      }}
+    />
+  );
+}
+
+function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
+  const initial = parseBlock<'sticker'>(block);
+  const [text, setText] = useState(initial.text ?? '');
+  const [color, setColor] = useState(initial.color ?? '#FAC775');
+  const save = useDebouncedCallback((d: BlockData['sticker']) => onChange(d));
+  const ink = textOn(color);
+  // лёгкий наклон, как у наклейки: у соседних блоков в разные стороны
+  const rotate = block.id % 2 === 0 ? '-1.2deg' : '1deg';
+
+  return (
+    <View
+      className="rounded-xl p-3"
+      style={{ backgroundColor: color, transform: [{ rotate }], borderWidth: 1, borderColor: PAPER.line }}>
+      <TextInput
+        multiline
+        autoFocus={autoFocus}
+        value={text}
+        onChangeText={(t) => {
+          setText(t);
+          save({ text: t, color });
+        }}
+        placeholder="Стикер…"
+        placeholderTextColor={ink}
+        className="text-base"
+        style={{ color: ink, paddingVertical: 0, paddingRight: 24 }}
+      />
+      <Pressable
+        hitSlop={8}
+        onPress={() => {
+          const c = nextColor(color);
+          setColor(c);
+          save({ text, color: c });
+        }}
+        className="absolute right-2 top-2 h-5 w-5 rounded-full"
+        style={{ backgroundColor: nextColor(color), borderWidth: 1, borderColor: ink }}
+      />
+    </View>
+  );
+}
+
+function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
+  const [items, setItems] = useState<ChecklistItem[]>(
+    parseBlock<'checklist'>(block).items ?? [{ text: '', done: false }]
+  );
+  const save = useDebouncedCallback((list: ChecklistItem[]) =>
+    onChange({ items: list } satisfies BlockData['checklist'])
+  );
+
+  const update = (list: ChecklistItem[]) => {
+    setItems(list);
+    save(list);
+  };
+
+  return (
+    <View className="rounded-xl p-2" style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+      {items.map((item, i) => (
+        <View key={i} className="flex-row items-center">
+          <Pressable
+            hitSlop={6}
+            onPress={() => update(items.map((it, k) => (k === i ? { ...it, done: !it.done } : it)))}
+            className="mr-2 h-5 w-5 items-center justify-center rounded"
+            style={{ borderWidth: 1.5, borderColor: PAPER.inkSoft, backgroundColor: item.done ? PAPER.ink : 'transparent' }}>
+            {item.done ? <Text style={{ color: PAPER.bg, fontSize: 12, lineHeight: 14 }}>✓</Text> : null}
+          </Pressable>
+          <TextInput
+            autoFocus={autoFocus && i === 0}
+            value={item.text}
+            onChangeText={(t) => update(items.map((it, k) => (k === i ? { ...it, text: t } : it)))}
+            placeholder="Пункт"
+            placeholderTextColor={PAPER.line}
+            className="flex-1 text-base"
+            style={{
+              color: item.done ? PAPER.inkSoft : PAPER.ink,
+              textDecorationLine: item.done ? 'line-through' : 'none',
+              paddingVertical: 4,
+            }}
+          />
+          {items.length > 1 ? (
+            <Pressable hitSlop={8} onPress={() => update(items.filter((_, k) => k !== i))} className="px-2">
+              <Text style={{ color: PAPER.inkSoft }}>×</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+      <Pressable onPress={() => update([...items, { text: '', done: false }])} className="mt-1 py-1">
+        <Text className="text-sm" style={{ color: PAPER.inkSoft }}>
+          + пункт
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// Ссылка с превью: обложка, название, автор. Нажатие открывает TikTok / YouTube / браузер
+function LinkBlock({ block }: { block: Block }) {
+  const d = parseBlock<'link'>(block);
+  const isTikTok = d.site?.endsWith('tiktok.com');
+  return (
+    <Pressable
+      onPress={() => Linking.openURL(d.url)}
+      className="flex-row overflow-hidden rounded-xl active:opacity-80"
+      style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+      {d.thumb ? (
+        <Image
+          source={{ uri: d.thumb }}
+          style={{ width: isTikTok ? 72 : 110, height: isTikTok ? 100 : 72 }}
+          contentFit="cover"
+        />
+      ) : (
+        <View
+          className="items-center justify-center"
+          style={{ width: 72, height: 72, backgroundColor: PAPER.panel }}>
+          <Text style={{ color: PAPER.inkSoft, fontSize: 22 }}>↗</Text>
+        </View>
+      )}
+      <View className="flex-1 justify-center p-2.5">
+        <Text className="text-sm" style={{ color: PAPER.ink }} numberOfLines={2}>
+          {d.title || d.url}
+        </Text>
+        <Text className="mt-1 text-xs" style={{ color: PAPER.inkSoft }} numberOfLines={1}>
+          {[d.author, d.site].filter(Boolean).join(' · ')}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// Фото, приклеенное «скотчем»
+function ImageBlock({ block }: { block: Block }) {
+  const d = parseBlock<'image'>(block);
+  const ratio = d.width && d.height ? d.width / d.height : 4 / 3;
+  return (
+    <View className="items-center">
+      <View
+        className="absolute z-10 h-5 w-16 rounded-sm"
+        style={{ top: -6, backgroundColor: '#FAC775', opacity: 0.7, transform: [{ rotate: '-4deg' }] }}
+      />
+      <View className="w-full rounded-lg bg-white p-2" style={{ borderWidth: 1, borderColor: PAPER.line }}>
+        <Image
+          source={{ uri: d.uri }}
+          style={{ width: '100%', aspectRatio: Math.max(ratio, 0.5), borderRadius: 4 }}
+          contentFit="cover"
+        />
+      </View>
+    </View>
+  );
+}
+
+function VideoBlock({ block }: { block: Block }) {
+  const d = parseBlock<'video'>(block);
+  const ratio = d.width && d.height ? d.width / d.height : 16 / 9;
+  const player = useVideoPlayer(d.uri, (p) => {
+    p.loop = false;
+  });
+  return (
+    <View className="rounded-lg bg-white p-2" style={{ borderWidth: 1, borderColor: PAPER.line }}>
+      <VideoView
+        player={player}
+        style={{ width: '100%', aspectRatio: Math.max(ratio, 0.5), borderRadius: 4 }}
+        nativeControls
+        contentFit="contain"
+      />
+    </View>
+  );
+}
+
+// Блок кода: моноширинный шрифт, язык и кнопка «Копировать»
+function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
+  const initial = parseBlock<'code'>(block);
+  const [code, setCode] = useState(initial.code ?? '');
+  const [lang, setLang] = useState(initial.lang ?? 'js');
+  const [copied, setCopied] = useState(false);
+  const save = useDebouncedCallback((d: BlockData['code']) => onChange(d));
+
+  return (
+    <View className="overflow-hidden rounded-xl" style={{ backgroundColor: '#2C2C2A' }}>
+      <View
+        className="flex-row items-center justify-between px-3 py-1.5"
+        style={{ backgroundColor: '#444441' }}>
+        <TextInput
+          value={lang}
+          onChangeText={(t) => {
+            setLang(t);
+            save({ code, lang: t });
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          className="text-xs"
+          style={{ color: '#D3D1C7', fontFamily: 'monospace', padding: 0, minWidth: 40 }}
+        />
+        <Pressable
+          hitSlop={8}
+          onPress={async () => {
+            await Clipboard.setStringAsync(code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}>
+          <Text className="text-xs" style={{ color: copied ? '#9FE1CB' : '#D3D1C7' }}>
+            {copied ? 'Скопировано' : 'Копировать'}
+          </Text>
+        </Pressable>
+      </View>
+      <TextInput
+        multiline
+        autoFocus={autoFocus}
+        value={code}
+        onChangeText={(t) => {
+          setCode(t);
+          save({ code: t, lang });
+        }}
+        placeholder="// код здесь"
+        placeholderTextColor="#888780"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        textAlignVertical="top"
+        style={{
+          color: '#F1EFE8',
+          fontFamily: 'monospace',
+          fontSize: 13,
+          lineHeight: 19,
+          padding: 12,
+          minHeight: 60,
+        }}
+      />
+    </View>
+  );
+}

@@ -1,0 +1,84 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+export type BlockType =
+  | 'text'
+  | 'heading'
+  | 'sticker'
+  | 'checklist'
+  | 'link'
+  | 'image'
+  | 'video'
+  | 'code';
+
+export type ChecklistItem = { text: string; done: boolean };
+
+// Что лежит в поле content (JSON) для каждого типа блока
+export type BlockData = {
+  text: { text: string };
+  heading: { text: string };
+  sticker: { text: string; color: string };
+  checklist: { items: ChecklistItem[] };
+  link: { url: string; site: string; title?: string; thumb?: string; author?: string };
+  image: { uri: string; width: number; height: number };
+  video: { uri: string; width: number; height: number };
+  code: { code: string; lang: string };
+};
+
+export type Block = {
+  id: number;
+  page_id: number;
+  type: BlockType;
+  content: string;
+  sort: number;
+};
+
+export function parseBlock<T extends BlockType>(block: Block): BlockData[T] {
+  try {
+    return JSON.parse(block.content);
+  } catch {
+    return {} as BlockData[T];
+  }
+}
+
+export function getBlocks(db: SQLiteDatabase, pageId: number) {
+  return db.getAllAsync<Block>('SELECT * FROM blocks WHERE page_id = ? ORDER BY sort, id', pageId);
+}
+
+export async function addBlock<T extends BlockType>(
+  db: SQLiteDatabase,
+  pageId: number,
+  type: T,
+  data: BlockData[T]
+) {
+  const res = await db.runAsync(
+    `INSERT INTO blocks (page_id, type, content, sort)
+     VALUES (?, ?, ?, COALESCE((SELECT MAX(sort) FROM blocks WHERE page_id = ?), 0) + 1)`,
+    pageId,
+    type,
+    JSON.stringify(data),
+    pageId
+  );
+  return res.lastInsertRowId;
+}
+
+export function updateBlock(db: SQLiteDatabase, id: number, data: unknown) {
+  return db.runAsync('UPDATE blocks SET content = ? WHERE id = ?', JSON.stringify(data), id);
+}
+
+export function deleteBlock(db: SQLiteDatabase, id: number) {
+  return db.runAsync('DELETE FROM blocks WHERE id = ?', id);
+}
+
+// Поменять блок местами с соседом сверху (-1) или снизу (+1)
+export async function moveBlock(db: SQLiteDatabase, pageId: number, id: number, dir: -1 | 1) {
+  const list = await getBlocks(db, pageId);
+  const i = list.findIndex((b) => b.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  const a = list[i];
+  const b = list[j];
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE blocks SET sort = ? WHERE id = ?', b.sort, a.id);
+    await db.runAsync('UPDATE blocks SET sort = ? WHERE id = ?', a.sort, b.id);
+  });
+}

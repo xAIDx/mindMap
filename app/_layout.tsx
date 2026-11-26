@@ -28,6 +28,7 @@ export default function RootLayout() {
           <Drawer.Screen name="index" options={{ title: 'Мои полки' }} />
           <Drawer.Screen name="section/[id]" options={{ title: '' }} />
           <Drawer.Screen name="folder/[id]" options={{ title: '' }} />
+          <Drawer.Screen name="page/[id]" options={{ title: '' }} />
         </Drawer>
       </SQLiteProvider>
     </GestureHandlerRootView>
