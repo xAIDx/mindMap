@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { listAutoBackups, runAutoBackup, type AutoBackupFile } from '../lib/autoBackup';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ArchiveRestore, Share2 } from 'lucide-react-native';
+import { ArchiveRestore, History, Share2 } from 'lucide-react-native';
 import { getSetting, setSetting } from '../db/settings';
 import { useScreenQuery } from '../db/useLiveQuery';
 import { createBackup, formatSize, pickBackupFile, restoreBackup, shareBackup } from '../lib/backup';
@@ -23,6 +24,26 @@ export default function BackupScreen() {
   const db = useSQLiteContext();
   const [busy, setBusy] = useState<'save' | 'restore' | null>(null);
   const last = useScreenQuery((d) => getSetting(d, 'last_backup'), [], null as string | null, ['settings']);
+  const autoOn = useScreenQuery((d) => getSetting(d, 'auto_backup'), [], null as string | null, ['settings']) !== 'off';
+  const [autos, setAutos] = useState<AutoBackupFile[]>([]);
+  const refreshAutos = useCallback(() => {
+    try {
+      setAutos(listAutoBackups());
+    } catch {
+      setAutos([]);
+    }
+  }, []);
+  useFocusEffect(refreshAutos);
+
+  const autoMenu = (a: AutoBackupFile) =>
+    showMenu({
+      title: formatWhen(a.time),
+      message: formatSize(a.size),
+      actions: [
+        { label: 'Отправить', onPress: () => shareBackup(a.uri) },
+        { label: 'Восстановить из неё', onPress: () => askRestore(a.uri) },
+      ],
+    });
 
   const save = async () => {
     setBusy('save');
@@ -47,8 +68,10 @@ export default function BackupScreen() {
       showMenu({ title: 'Не получилось', message: String(e instanceof Error ? e.message : e), actions: [] });
       return;
     }
-    if (!uri) return;
-    const file = uri;
+    if (uri) askRestore(uri);
+  };
+
+  const askRestore = (file: string) => {
     confirmAction(
       'Восстановить из копии?',
       'Всё, что сейчас есть в приложении, заменится содержимым копии. Сначала лучше сохранить текущую копию.',
@@ -126,6 +149,52 @@ export default function BackupScreen() {
         <Text style={{ color: PAPER.inkSoft, fontSize: 13, lineHeight: 19 }}>
           Совет: если много видео, копия может весить сотни мегабайт — для Telegram это не проблема (до 2 ГБ).
         </Text>
+
+        {/* Автокопии */}
+        <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <History size={22} color={PAPER.ink} />
+          <Text style={{ flex: 1, color: PAPER.ink, ...hand(26) }}>Автокопия</Text>
+          <Pressable
+            onPress={() => setSetting(db, 'auto_backup', autoOn ? 'off' : 'on')}
+            className="h-6 w-11 justify-center rounded-full px-0.5"
+            style={{ backgroundColor: autoOn ? PAPER.ink : PAPER.line }}>
+            <View
+              className="h-5 w-5 rounded-full"
+              style={{ backgroundColor: PAPER.bg, alignSelf: autoOn ? 'flex-end' : 'flex-start' }}
+            />
+          </Pressable>
+        </View>
+        <Text style={{ color: PAPER.inkSoft, fontSize: 13, lineHeight: 19, marginTop: -8 }}>
+          Раз в неделю приложение само сохраняет копию в память телефона и хранит последние три. Это спасёт от
+          случайного удаления, но не от потери телефона — для этого отправляй копию себе.
+        </Text>
+        {autos.map((a) => (
+          <PressableScale
+            key={a.uri}
+            onPress={() => autoMenu(a)}
+            scaleTo={0.98}
+            style={{ borderRadius: 14, padding: 14, backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+            <Text style={{ color: PAPER.ink }}>{formatWhen(a.time)}</Text>
+            <Text style={{ color: PAPER.inkSoft, fontSize: 12 }}>{formatSize(a.size)}</Text>
+          </PressableScale>
+        ))}
+        {autoOn ? (
+          <Pressable
+            disabled={busy !== null}
+            onPress={async () => {
+              setBusy('save');
+              try {
+                await runAutoBackup(db);
+                refreshAutos();
+                showToast({ message: 'Автокопия сохранена' });
+              } finally {
+                setBusy(null);
+              }
+            }}
+            style={{ alignSelf: 'flex-start', paddingVertical: 6 }}>
+            <Text style={{ color: PAPER.inkSoft, textDecorationLine: 'underline' }}>Сделать автокопию сейчас</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </PaperBackground>
   );

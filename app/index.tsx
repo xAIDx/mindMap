@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Image } from 'expo-image';
 import { ArchiveRestore, PenLine, Pin, Search, X } from 'lucide-react-native';
@@ -108,6 +108,16 @@ export default function Home() {
     if (folder && folder.parent_id !== null) createQuick(folder.id);
     else setPickQuick(true);
   };
+  // кнопка «+ заметка» на виджете открывает приложение с ?quick=1
+  const { quick } = useLocalSearchParams<{ quick?: string }>();
+  useEffect(() => {
+    if (quick !== '1') return;
+    router.setParams({ quick: undefined });
+    const t = setTimeout(quickNote, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quick]);
+
   const chooseQuickFolder = async (f: FolderWithSection) => {
     setPickQuick(false);
     await setSetting(db, 'quick_folder', String(f.id));

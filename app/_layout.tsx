@@ -1,5 +1,7 @@
 import '../global.css';
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import { refreshWidget } from '../widget/refresh';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack } from 'expo-router';
 import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
@@ -12,6 +14,7 @@ import { SideDrawer } from '../components/SideDrawer';
 import { MenuHost } from '../components/MenuHost';
 import { ToastHost } from '../components/ToastHost';
 import { purgeTrash, TRASH_DAYS } from '../db/pages';
+import { autoBackupIfDue } from '../lib/autoBackup';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
 import { FONT, PAPER } from '../constants/palette';
 
@@ -23,6 +26,8 @@ async function init(db: SQLiteDatabase) {
   setFeedbackEnabled((await getSetting(db, 'sound')) !== 'off');
   // записи, пролежавшие в корзине дольше 30 дней, удаляем насовсем
   purgeTrash(db, TRASH_DAYS).catch(console.warn);
+  // автокопия раз в неделю — чуть позже, чтобы не тормозить запуск
+  setTimeout(() => autoBackupIfDue(db).catch(console.warn), 8000);
 }
 
 export default function RootLayout() {
@@ -43,6 +48,14 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
+
+  // ушли из приложения — обновляем виджет на рабочем столе свежими записями
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') refreshWidget();
+    });
+    return () => sub.remove();
+  }, []);
 
   if (!ready) return null;
 
