@@ -38,7 +38,8 @@
           }
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      "expo-build-properties"
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
