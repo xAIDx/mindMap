@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { langOf, tokenize, type TokenKind } from '../lib/highlight';
+import { effectiveLang, guessLang, langOf, tokenize, type TokenKind } from '../lib/highlight';
 
 const kinds = (code: string, lang?: string) =>
   tokenize(code, lang)
@@ -45,5 +45,18 @@ describe('tokenize', () => {
     expect(langOf('html')).toBe('html');
     expect(langOf('ts')).toBe('js');
     expect(langOf(undefined)).toBe('js');
+  });
+});
+
+describe('guessLang', () => {
+  it('узнаёт HTML, CSS и JS', () => {
+    expect(guessLang('<style>b{}</style><button>Hi</button>')).toBe('html');
+    expect(guessLang('.box {\n  animation: jump 1s;\n}\n@keyframes jump { from { top: 0 } }')).toBe('css');
+    expect(guessLang("const c = document.getElementById('canvas');")).toBe('js');
+    expect(guessLang('for (const d of dots) { d.x += 1; }')).toBe('js');
+  });
+  it('язык, выбранный вручную, не трогаем', () => {
+    expect(effectiveLang('ts', '.box { color: red; }')).toBe('ts');
+    expect(effectiveLang('js', '.box { color: red; }')).toBe('css');
   });
 });

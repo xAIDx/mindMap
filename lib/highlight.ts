@@ -107,3 +107,19 @@ export function tokenize(code: string, lang?: string): Token[] {
   }
   return out;
 }
+
+/** угадать язык по самому коду: «<div…» — HTML, «.box { color: … }» без JS-слов — CSS, иначе JS */
+export function guessLang(code: string): 'js' | 'css' | 'html' {
+  const t = code.trim();
+  if (!t) return 'js';
+  if (t.startsWith('<')) return 'html';
+  const looksCss = /^[^{};=()]*\{[^{}]*:[^{}]*;?[^{}]*\}/.test(t) || /^@(keyframes|media|import|font-face)\b/.test(t);
+  const looksJs = /\b(const|let|var|function|return|document|window|console)\b|=>|\(\)/.test(t);
+  return looksCss && !looksJs ? 'css' : 'js';
+}
+
+/** язык для запуска: если оставлен «js» по умолчанию, а код явно CSS/HTML — берём угаданный */
+export function effectiveLang(lang: string, code: string) {
+  const l = (lang ?? '').trim().toLowerCase();
+  return !l || l === 'js' || l === 'javascript' ? guessLang(code) : lang;
+}

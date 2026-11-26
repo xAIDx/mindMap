@@ -6,7 +6,7 @@ import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import { PAPER } from '../../constants/palette';
 import { hapticTap } from '../../lib/feedback';
 import { LivePreview } from '../LivePreview';
-import { TOKEN_COLORS, tokenize } from '../../lib/highlight';
+import { effectiveLang, TOKEN_COLORS, tokenize } from '../../lib/highlight';
 
 import type { InnerProps } from './types';
 
@@ -22,13 +22,20 @@ export function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState(0);
   const save = useDebouncedCallback((d: BlockData['code']) => onChange(d));
-  const tokens = useMemo(() => (editing ? [] : tokenize(code, lang)), [code, lang, editing]);
+  // язык «js» по умолчанию, а вставили CSS/HTML — определяем сами
+  const runLang = effectiveLang(lang, code);
+  const tokens = useMemo(() => (editing ? [] : tokenize(code, runLang)), [code, runLang, editing]);
 
   const run = () => {
     hapticTap();
     if (running) {
       setRunning(false);
     } else {
+      // старый блок с «js», а внутри CSS/HTML — заодно исправляем подпись
+      if (runLang !== lang) {
+        setLang(runLang);
+        save({ code, lang: runLang });
+      }
       setEditing(false);
       setRunId((n) => n + 1);
       setRunning(true);
@@ -83,7 +90,10 @@ export function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
           value={code}
           onChangeText={(t) => {
             setCode(t);
-            save({ code: t, lang });
+            // язык не выбирали вручную — подписываем угаданный (css / html)
+            const next = effectiveLang(lang, t);
+            if (next !== lang && (lang === 'js' || !lang.trim())) setLang(next);
+            save({ code: t, lang: next !== lang && (lang === 'js' || !lang.trim()) ? next : lang });
           }}
           placeholder="Код"
           placeholderTextColor="#888780"
@@ -109,7 +119,7 @@ export function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
           </Text>
         </Pressable>
       )}
-      {running ? <LivePreview key={runId} code={code} lang={lang} /> : null}
+      {running ? <LivePreview key={runId} code={code} lang={runLang} /> : null}
     </View>
   );
 }
