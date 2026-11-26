@@ -1,4 +1,5 @@
-import { Modal, Pressable, Text } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import {
@@ -11,13 +12,15 @@ import {
 } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Mark } from '../lib/marks';
+import { MarksOverlay } from './MarksOverlay';
 
-export type ViewerMedia = { kind: 'image' | 'video'; uri: string };
+export type ViewerMedia = { kind: 'image' | 'video'; uri: string; ratio?: number; marks?: Mark[] };
 
-type Props = { media: ViewerMedia | null; onClose: () => void };
+type Props = { media: ViewerMedia | null; onClose: () => void; /** кнопка «Рисовать» для фото */ onDraw?: () => void };
 
 // Просмотр фото и видео на весь экран
-export function MediaViewer({ media, onClose }: Props) {
+export function MediaViewer({ media, onClose, onDraw }: Props) {
   const insets = useSafeAreaInsets();
   return (
     <Modal
@@ -27,10 +30,12 @@ export function MediaViewer({ media, onClose }: Props) {
       navigationBarTranslucent
       onRequestClose={onClose}>
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
-        {media?.kind === 'image' ? <ZoomableImage uri={media.uri} /> : null}
+        {media?.kind === 'image' ? <ZoomableImage uri={media.uri} ratio={media.ratio} marks={media.marks} /> : null}
         {media?.kind === 'video' ? <FullVideo uri={media.uri} /> : null}
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Закрыть"
           hitSlop={10}
           style={{
             position: 'absolute',
@@ -45,13 +50,37 @@ export function MediaViewer({ media, onClose }: Props) {
           }}>
           <Text style={{ color: '#fff', fontSize: 24, lineHeight: 26 }}>×</Text>
         </Pressable>
+        {media?.kind === 'image' && onDraw ? (
+          <Pressable
+            onPress={onDraw}
+            hitSlop={10}
+            style={{
+              position: 'absolute',
+              bottom: insets.bottom + 20,
+              alignSelf: 'center',
+              paddingHorizontal: 18,
+              paddingVertical: 10,
+              borderRadius: 20,
+              backgroundColor: 'rgba(255,255,255,0.18)',
+            }}>
+            <Text style={{ color: '#fff', fontSize: 15 }}>✎ Рисовать</Text>
+          </Pressable>
+        ) : null}
       </GestureHandlerRootView>
     </Modal>
   );
 }
 
 // Фото: щипок — увеличить, перетаскивание — двигать, двойной тап — 2.5x / обратно
-function ZoomableImage({ uri }: { uri: string }) {
+function ZoomableImage({ uri, ratio, marks }: { uri: string; ratio?: number; marks?: Mark[] }) {
+  // где на экране оказалось фото при contentFit=contain — туда же кладём отметки
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  let fw = box.w;
+  let fh = ratio ? fw / ratio : 0;
+  if (fh > box.h) {
+    fh = box.h;
+    fw = fh * (ratio ?? 1);
+  }
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
@@ -117,8 +146,17 @@ function ZoomableImage({ uri }: { uri: string }) {
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[{ flex: 1 }, style]}>
+      <Animated.View
+        style={[{ flex: 1 }, style]}
+        onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         <Image source={{ uri }} style={{ flex: 1 }} contentFit="contain" />
+        {ratio && marks?.length ? (
+          <View
+            pointerEvents="none"
+            style={{ position: 'absolute', left: (box.w - fw) / 2, top: (box.h - fh) / 2, width: fw, height: fh }}>
+            <MarksOverlay marks={marks} width={fw} height={fh} />
+          </View>
+        ) : null}
       </Animated.View>
     </GestureDetector>
   );

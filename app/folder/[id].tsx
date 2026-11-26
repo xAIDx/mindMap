@@ -63,7 +63,7 @@ export default function FolderScreen() {
       title: folder?.name ?? '',
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <Pressable hitSlop={10} onPress={sortMenu}>
+          <Pressable hitSlop={10} onPress={sortMenu} accessibilityRole="button" accessibilityLabel="Сортировка">
             <ArrowUpDown size={22} color={PAPER.ink} strokeWidth={2} />
           </Pressable>
           <HeaderMenuButton />
@@ -144,6 +144,8 @@ export default function FolderScreen() {
       />
 
       <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Новая запись"
         onPress={async () => openPage(await createPage(db, folderId), true)}
         scaleTo={0.9}
         style={{
@@ -182,3 +184,6 @@ export default function FolderScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../../components/ScreenError';

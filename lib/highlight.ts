@@ -1,0 +1,109 @@
+// Подсветка кода: режем текст на кусочки (токены) и красим каждый по типу.
+// Без библиотек — простые регулярки для JS/TS, CSS и HTML, этого хватает для заметок.
+
+export type TokenKind = 'plain' | 'keyword' | 'string' | 'number' | 'comment' | 'fn' | 'tag' | 'attr' | 'prop';
+export type Token = { text: string; kind: TokenKind };
+
+// Цвета как в тёмной теме VS Code — фон блока кода всегда тёмный
+export const TOKEN_COLORS: Record<TokenKind, string> = {
+  plain: '#F1EFE8',
+  keyword: '#C586C0',
+  string: '#CE9178',
+  number: '#B5CEA8',
+  comment: '#6A9955',
+  fn: '#DCDCAA',
+  tag: '#569CD6',
+  attr: '#9CDCFE',
+  prop: '#9CDCFE',
+};
+
+const JS_KEYWORDS = new Set(
+  (
+    'const let var function return if else for while do break continue switch case default new this class ' +
+    'extends super import export from as async await try catch finally throw typeof instanceof in of ' +
+    'true false null undefined void delete yield static get set interface type enum implements public private'
+  ).split(' ')
+);
+
+type Rule = [RegExp, TokenKind | ((m: string, rest: string) => TokenKind)];
+
+const JS_RULES: Rule[] = [
+  [/\/\/[^\n]*/y, 'comment'],
+  [/\/\*[\s\S]*?(\*\/|$)/y, 'comment'],
+  [/`(?:\\[\s\S]|[^\\`])*`?/y, 'string'],
+  [/'(?:\\.|[^\\'\n])*'?/y, 'string'],
+  [/"(?:\\.|[^\\"\n])*"?/y, 'string'],
+  [/\b(?:0x[\da-fA-F]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b/y, 'number'],
+  [
+    /[A-Za-z_$][\w$]*/y,
+    (m, rest) => (JS_KEYWORDS.has(m) ? 'keyword' : /^\s*\(/.test(rest) ? 'fn' : 'plain'),
+  ],
+];
+
+const CSS_RULES: Rule[] = [
+  [/\/\*[\s\S]*?(\*\/|$)/y, 'comment'],
+  [/'(?:\\.|[^\\'\n])*'?/y, 'string'],
+  [/"(?:\\.|[^\\"\n])*"?/y, 'string'],
+  [/@[\w-]+/y, 'keyword'],
+  [/#[\da-fA-F]{3,8}\b/y, 'number'],
+  [/-?\d*\.?\d+(?:px|em|rem|%|s|ms|deg|vh|vw|fr)?\b/y, 'number'],
+  // «color:» — свойство, а «a:hover {» — селектор
+  [/[\w-]+(?=\s*:(?!:))/y, (_m, rest) => (isSelector(rest) ? 'tag' : 'prop')],
+  [/[\w-]+(?=\s*\()/y, 'fn'],
+  [/[.#]?[A-Za-z][\w-]*(?=[^;{}]*\{)/y, 'tag'],
+];
+
+function isSelector(rest: string) {
+  const brace = rest.indexOf('{');
+  const end = rest.search(/[;}]/);
+  return brace !== -1 && (end === -1 || brace < end);
+}
+
+const HTML_RULES: Rule[] = [
+  [/<!--[\s\S]*?(-->|$)/y, 'comment'],
+  [/<\/?[A-Za-z][\w-]*/y, 'tag'],
+  [/\/?>/y, 'tag'],
+  [/[\w-:@]+(?==)/y, 'attr'],
+  [/"[^"]*"?/y, 'string'],
+  [/'[^']*'?/y, 'string'],
+];
+
+export function langOf(lang: string | undefined): 'js' | 'css' | 'html' {
+  const l = (lang ?? '').trim().toLowerCase();
+  if (['css', 'scss', 'sass', 'less'].includes(l)) return 'css';
+  if (['html', 'htm', 'xml', 'svg', 'vue'].includes(l)) return 'html';
+  return 'js';
+}
+
+export function tokenize(code: string, lang?: string): Token[] {
+  const kind = langOf(lang);
+  const rules = kind === 'css' ? CSS_RULES : kind === 'html' ? HTML_RULES : JS_RULES;
+  const out: Token[] = [];
+  const push = (text: string, k: TokenKind) => {
+    const last = out[out.length - 1];
+    // соседние кусочки одного цвета склеиваем — меньше элементов на экране
+    if (last && last.kind === k) last.text += text;
+    else out.push({ text, kind: k });
+  };
+
+  let i = 0;
+  while (i < code.length) {
+    let matched = false;
+    for (const [re, k] of rules) {
+      re.lastIndex = i;
+      const m = re.exec(code);
+      if (m && m[0].length > 0) {
+        const text = m[0];
+        push(text, typeof k === 'function' ? k(text, code.slice(i + text.length, i + text.length + 40)) : k);
+        i += text.length;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      push(code[i], 'plain');
+      i++;
+    }
+  }
+  return out;
+}

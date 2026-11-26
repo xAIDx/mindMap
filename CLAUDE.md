@@ -64,3 +64,14 @@ JS-анимации, ссылки из TikTok, фото, видео, замет�
 - Не сохранять `PAPER.*` в константы на уровне модуля — читать внутри компонента (иначе не поменяется при смене темы).
 - Смена темы: `lib/theme.ts` → `applyPalette` → `AppShell` в `_layout` монтируется заново по `key`.
 - Настройка `theme` в settings: `light` | `dark` | `system`. Для «Авто» нужен `expo-system-ui` и `userInterfaceStyle: automatic`.
+
+## Версия 1.1 (добавлено)
+- Блоки разнесены: `components/blocks/{TextBlock,SimpleBlocks,MediaBlocks,CodeBlock}.tsx`, `BlockView.tsx` — только диспетчер.
+- Поиск: FTS5 (`db/search.ts`: `setupFts`, `searchAll`), миграция v4. Триггеры пишут в `search_dirty`.
+- Обложки папок: `folders.cover` (миграция v3), `lib/cover.ts`.
+- Фото: `thumb` (миниатюра, `makeThumb` в lib/media.ts), `marks` (отметки, `lib/marks.ts`, `MarkupEditor`).
+- Код: `lib/highlight.ts` (подсветка), `LivePreview` (WebView).
+- Замок: `lib/lock.ts` + `LockGate` (вне AppShell). Error Boundary: `ScreenError`, экспорт в каждом экране.
+- Нативные модули проверять через `requireOptionalNativeModule` перед `require`, чтобы старая сборка не падала.
+- Тесты: `__tests__/*.test.ts(x)`, RNTL 14 — `render`/`fireEvent` асинхронные (`await`). Иконки lucide замоканы в `jest/lucide-mock.js`.
+- Кнопкам-иконкам — `accessibilityRole` + `accessibilityLabel` (по ним же находят элементы сценарии Maestro).

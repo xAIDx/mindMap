@@ -19,6 +19,8 @@ import { autoBackupIfDue } from '../lib/autoBackup';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
 import { FONT, PAPER } from '../constants/palette';
 import { getThemeVersion, parseThemeMode, setThemeMode, subscribeTheme } from '../lib/theme';
+import { setLockEnabled } from '../lib/lock';
+import { LockGate } from '../components/LockGate';
 import * as Sentry from '@sentry/react-native';
 
 Sentry.init({
@@ -38,6 +40,7 @@ async function init(db: SQLiteDatabase) {
   setFeedbackEnabled((await getSetting(db, 'sound')) !== 'off');
   // тему ставим до первого кадра, чтобы не мигнуло светлым
   setThemeMode(parseThemeMode(await getSetting(db, 'theme')));
+  setLockEnabled((await getSetting(db, 'lock')) === 'on');
   // записи, пролежавшие в корзине дольше 30 дней, удаляем насовсем
   purgeTrash(db, TRASH_DAYS).catch(console.warn);
   // автокопия раз в неделю — чуть позже, чтобы не тормозить запуск
@@ -80,6 +83,8 @@ export default Sentry.wrap(function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SQLiteProvider databaseName="mindmap.db" onInit={init} options={{ enableChangeListener: true }}>
         <AppShell key={themeVersion} />
+        {/* замок поверх всего — вне AppShell, чтобы смена темы не закрывала приложение заново */}
+        <LockGate />
       </SQLiteProvider>
     </GestureHandlerRootView>
   );

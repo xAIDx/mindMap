@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { normalize, runSearch, type SearchIndex } from '../db/search';
+import { ftsQuery, normalize, runSearch, type SearchIndex } from '../db/search';
 
 // маленький «индекс» без базы — проверяем только логику поиска
 function page(id: number, title: string, text: string, folder = 'Ascent') {
@@ -57,5 +57,12 @@ describe('поиск', () => {
 
   it('пустой запрос — пустой результат', () => {
     expect(runSearch(index, '   ').pages).toHaveLength(0);
+  });
+});
+
+describe('ftsQuery', () => {
+  it('каждое слово ищется по началу, ё = е, кавычки не ломают запрос', () => {
+    expect(ftsQuery('Ёлка  "Смоки"')).toBe('"елка"* "смоки"*');
+    expect(ftsQuery('   ')).toBe('');
   });
 });

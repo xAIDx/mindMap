@@ -190,11 +190,11 @@ export default function PageScreen() {
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           {canUndo ? (
-            <Pressable onPress={runUndo} hitSlop={10} style={{ padding: 4 }}>
+            <Pressable onPress={runUndo} hitSlop={10} style={{ padding: 4 }} accessibilityRole="button" accessibilityLabel="Отменить">
               <Undo2 size={22} color={PAPER.ink} strokeWidth={2} />
             </Pressable>
           ) : null}
-          <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }}>
+          <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }} accessibilityRole="button" accessibilityLabel="Удалить запись">
             <Trash2 size={22} color={PAPER.inkSoft} strokeWidth={2} />
           </Pressable>
         </View>
@@ -460,3 +460,6 @@ export default function PageScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../../components/ScreenError';

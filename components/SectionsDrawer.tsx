@@ -13,6 +13,8 @@ import { coverPattern } from '../lib/cover';
 import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
 import { confirmAction, showMenu } from '../lib/menu';
 import { getThemeMode, setThemeMode, THEME_MODES, type ThemeMode } from '../lib/theme';
+import { canLock, isLockEnabled, setLockEnabled, unlock } from '../lib/lock';
+import { showToast } from '../lib/toast';
 import { FolderShape } from './FolderShape';
 import { NameDialog } from './NameDialog';
 import { PressableScale } from './PressableScale';
@@ -33,6 +35,26 @@ export function SectionsDrawer({ onClose }: Props) {
   const [sound, setSound] = useState(isFeedbackEnabled());
   const trashCount = useLiveQuery(getTrashCount, [], 0, ['pages']);
   const [theme, setTheme] = useState(getThemeMode());
+  const [lock, setLock] = useState(isLockEnabled());
+
+  const toggleLock = async () => {
+    hapticTap();
+    if (lock) {
+      setLock(false);
+      setLockEnabled(false);
+      setSetting(db, 'lock', 'off');
+      return;
+    }
+    if (!(await canLock())) {
+      showToast({ message: 'На телефоне не настроен отпечаток или PIN (или нужна новая сборка)' });
+      return;
+    }
+    // включаем, только если палец/PIN правда срабатывает — иначе можно запереть себя
+    if (!(await unlock())) return;
+    setLock(true);
+    setLockEnabled(true);
+    setSetting(db, 'lock', 'on');
+  };
 
   const pickTheme = (m: ThemeMode) => {
     if (m === theme) return;
@@ -181,7 +203,25 @@ export function SectionsDrawer({ onClose }: Props) {
       </View>
 
       <Pressable
+        onPress={toggleLock}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: lock }}
+        className="mx-5 flex-row items-center justify-between py-3">
+        <Text style={{ color: PAPER.inkSoft }}>Замок (отпечаток)</Text>
+        <View
+          className="h-6 w-11 justify-center rounded-full px-0.5"
+          style={{ backgroundColor: lock ? PAPER.ink : PAPER.line }}>
+          <View
+            className="h-5 w-5 rounded-full"
+            style={{ backgroundColor: PAPER.bg, alignSelf: lock ? 'flex-end' : 'flex-start' }}
+          />
+        </View>
+      </Pressable>
+
+      <Pressable
         onPress={toggleSound}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: sound }}
         className="mx-5 flex-row items-center justify-between py-3"
         style={{ borderColor: PAPER.line, marginBottom: insets.bottom + 8 }}>
         <Text style={{ color: PAPER.inkSoft }}>Звуки и вибрация</Text>

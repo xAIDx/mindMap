@@ -1,4 +1,5 @@
 import { Appearance } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import { applyPalette, PAPER } from '../constants/palette';
 
 // Тема: светлая бумага, «ночная бумага» или как в системе
@@ -30,13 +31,11 @@ function apply() {
 
 // цвет «под» экранами — чтобы при анимации перехода не мелькал белый фон
 function paintRoot() {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const SystemUI = require('expo-system-ui');
-    SystemUI.setBackgroundColorAsync(PAPER.bg).catch(() => {});
-  } catch {
-    // модуля нет в старой сборке — не страшно
-  }
+  // в старой сборке модуля нет — сначала проверяем, иначе require падает с красным экраном
+  if (!requireOptionalNativeModule('ExpoSystemUI')) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const SystemUI = require('expo-system-ui');
+  SystemUI.setBackgroundColorAsync(PAPER.bg).catch(() => {});
 }
 
 export function parseThemeMode(v: string | null): ThemeMode {

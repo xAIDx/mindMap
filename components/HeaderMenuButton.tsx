@@ -8,6 +8,8 @@ import { PAPER } from '../constants/palette';
 export function HeaderMenuButton() {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Открыть разделы"
       hitSlop={12}
       onPress={() => {
         hapticTap();

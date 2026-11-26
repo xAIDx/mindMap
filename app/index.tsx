@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -9,7 +9,7 @@ import { createFolder, getFolder, getSectionsWithStats, type FolderWithSection, 
 import { createPage, getRecentPages, pageSummary, type PageWithFolder } from '../db/pages';
 import { getAllTags } from '../db/tags';
 import { getSetting, setSetting } from '../db/settings';
-import { getSearchIndex, runSearch, type SearchIndex } from '../db/search';
+import { searchAll, type SearchResults as Found } from '../db/search';
 import { useScreenQuery } from '../db/useLiveQuery';
 import { hand, PAPER, PAPER_SHADOW, textOn } from '../constants/palette';
 import { foldersLabel, recordsLabel } from '../lib/plural';
@@ -45,11 +45,11 @@ export default function Home() {
     'tags',
     'page_tags',
   ]);
-  // индекс для поиска грузим, только когда начали искать
-  const index = useScreenQuery(
-    (d) => (query ? getSearchIndex(d) : Promise.resolve(null)),
-    [query ? 'on' : 'off'],
-    null as SearchIndex | null,
+  // поиск идёт в базе (FTS5) — только когда что-то ввели
+  const results = useScreenQuery(
+    (d) => (searching ? searchAll(d, debounced) : Promise.resolve(null)),
+    [debounced, searching],
+    null as Found | null,
     ['pages', 'blocks', 'folders', 'tags', 'page_tags']
   );
   const tags = useScreenQuery(getAllTags, [], [] as { name: string; count: number }[], ['tags', 'page_tags', 'pages']);
@@ -73,10 +73,6 @@ export default function Home() {
     setSetting(db, 'backup_snooze', String(Date.now() + 3 * 86400 * 1000));
   };
 
-  const results = useMemo(
-    () => (index && searching ? runSearch(index, debounced) : null),
-    [index, debounced, searching]
-  );
 
   const openSection = (id: number) => {
     playSound('rustle');
@@ -155,7 +151,7 @@ export default function Home() {
             style={{ flex: 1, marginLeft: 10, color: PAPER.ink, fontSize: 16, paddingVertical: 0 }}
           />
           {query ? (
-            <Pressable hitSlop={10} onPress={() => setQuery('')}>
+            <Pressable hitSlop={10} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Очистить поиск">
               <X size={20} color={PAPER.inkSoft} />
             </Pressable>
           ) : null}
@@ -299,6 +295,9 @@ export default function Home() {
       {/* Быстрая заметка */}
       {!searching && sections.length ? (
         <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Быстрая заметка"
+          accessibilityHint="Удерживай, чтобы выбрать папку"
           onPress={quickNote}
           onLongPress={() => {
             hapticTap();
@@ -428,7 +427,7 @@ function SearchResults({
   onPage,
   onPageMenu,
 }: {
-  results: ReturnType<typeof runSearch> | null;
+  results: Found | null;
   onSection: (id: number) => void;
   onFolder: (id: number) => void;
   onPage: (id: number) => void;
@@ -493,3 +492,6 @@ function SearchResults({
     </View>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../components/ScreenError';

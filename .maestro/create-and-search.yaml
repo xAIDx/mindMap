@@ -1,0 +1,29 @@
+# Сквозной сценарий: раздел → папка → запись → поиск.
+# Запуск (телефон по USB или эмулятор, установлен APK): maestro test .maestro
+appId: com.xaidx.mindmap
+name: Создать запись и найти её поиском
+---
+- launchApp:
+    clearState: true
+- tapOn: "+ Новый раздел"
+- inputText: "Лайнапы"
+- tapOn: "Сохранить"
+- assertVisible: "Лайнапы"
+
+- tapOn: "Новая папка"
+- inputText: "Ascent"
+- tapOn: "Клетка"
+- tapOn: "Сохранить"
+- tapOn: "Ascent.*"
+
+- tapOn: "Новая запись"
+- inputText: "Смоки на B"
+- hideKeyboard
+- back
+- assertVisible: "Смоки на B"
+
+- back
+- back
+- tapOn: "Поиск"
+- inputText: "смок"
+- assertVisible: "Смоки на B"

@@ -37,6 +37,9 @@ export function PageCard({ page, color, index, folderName, onPress, onLongPress 
 
   return (
     <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={[page.title || 'Без названия', preview].filter(Boolean).join('. ')}
+      accessibilityHint="Удерживай, чтобы открыть меню записи"
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={300}

@@ -199,3 +199,6 @@ export default function BackupScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../components/ScreenError';

@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { setupFts } from './search';
 
 export async function migrate(db: SQLiteDatabase) {
   await db.execAsync(`
@@ -83,5 +84,15 @@ export async function migrate(db: SQLiteDatabase) {
       await db.execAsync('ALTER TABLE folders ADD COLUMN cover TEXT');
     }
     await db.execAsync('PRAGMA user_version = 3;');
+  }
+
+  if (version < 4) {
+    // быстрый полнотекстовый поиск. Если в сборке SQLite нет FTS5 — поиск сам вернётся к старому способу
+    try {
+      await setupFts(db);
+    } catch (e) {
+      console.warn('FTS5 не включился', e);
+    }
+    await db.execAsync('PRAGMA user_version = 4;');
   }
 }

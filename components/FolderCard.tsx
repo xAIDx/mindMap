@@ -22,7 +22,15 @@ export function FolderCard({ name, color, cover, subtitle, onPress, onLongPress 
   const text = textOn(color);
   const photo = isPhotoCover(cover) ? cover : null;
   return (
-    <PressableScale onPress={onPress} onLongPress={onLongPress} delayLongPress={300} scaleTo={0.96} style={{ flex: 1 }}>
+    <PressableScale
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
+      scaleTo={0.96}
+      style={{ flex: 1 }}
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${name}, ${subtitle}` : name}
+      accessibilityHint={onLongPress ? 'Удерживай, чтобы изменить' : undefined}>
       <FolderShape color={color} tab={TAB} tabRatio={0.45} pattern={coverPattern(cover)} patternColor={text}>
         <View
           style={{

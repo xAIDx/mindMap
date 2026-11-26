@@ -9,7 +9,7 @@ import { createPage, getPages, PageRow, touchPage } from '../db/pages';
 import { addBlock } from '../db/blocks';
 import { useScreenQuery } from '../db/useLiveQuery';
 import { extractUrl, fetchLinkPreview, LinkPreview } from '../lib/linkPreview';
-import { saveToApp } from '../lib/media';
+import { makeThumb, saveToApp } from '../lib/media';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { PaperBackground } from '../components/PaperBackground';
 import { hapticSoft, playSound } from '../lib/feedback';
@@ -113,7 +113,8 @@ export default function ShareScreen() {
         }
         const size = incoming.kind === 'image' ? await getSize(uri) : { width: 16, height: 9 };
         id = await target(incoming.kind === 'image' ? 'Фото' : 'Видео');
-        await addBlock(db, id, incoming.kind, { uri, ...size });
+        const thumb = incoming.kind === 'image' ? await makeThumb(uri, size.width) : undefined;
+        await addBlock(db, id, incoming.kind, { uri, ...size, ...(thumb ? { thumb } : null) });
       }
       await touchPage(db, id);
       playSound('flip');
@@ -279,3 +280,6 @@ export default function ShareScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../components/ScreenError';

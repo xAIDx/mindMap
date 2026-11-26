@@ -1,7 +1,8 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
+import { requireOptionalNativeModule } from 'expo';
 
-export type PickedMedia = { uri: string; width: number; height: number };
+export type PickedMedia = { uri: string; width: number; height: number; thumb?: string };
 
 export function mediaDir() {
   const dir = new Directory(Paths.document, 'media');
@@ -25,7 +26,29 @@ export async function pickMedia(kind: 'images' | 'videos'): Promise<PickedMedia 
   });
   if (res.canceled || !res.assets?.length) return null;
   const a = res.assets[0];
-  return { uri: saveToApp(a.uri), width: a.width || 1, height: a.height || 1 };
+  const uri = saveToApp(a.uri);
+  const thumb = kind === 'images' ? await makeThumb(uri, a.width) : undefined;
+  return { uri, width: a.width || 1, height: a.height || 1, ...(thumb ? { thumb } : null) };
+}
+
+const THUMB_WIDTH = 480;
+
+// Маленькая копия фото (~480 px) для карточек и списков: оригинал по 3–5 МБ
+// листать тяжело, а миниатюра весит десятки КБ. Нет модуля в сборке — просто без миниатюры
+export async function makeThumb(uri: string, width = 0): Promise<string | undefined> {
+  // фото и так маленькое — миниатюра не нужна
+  if (width && width <= THUMB_WIDTH * 1.5) return undefined;
+  if (!requireOptionalNativeModule('ExpoImageManipulator')) return undefined;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ImageManipulator, SaveFormat } = require('expo-image-manipulator') as typeof import('expo-image-manipulator');
+    const ref = await ImageManipulator.manipulate(uri).resize({ width: THUMB_WIDTH }).renderAsync();
+    const res = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
+    return saveToApp(res.uri);
+  } catch (e) {
+    console.warn('Миниатюра не получилась', e);
+    return undefined;
+  }
 }
 
 export function removeMedia(uri?: string) {
@@ -43,7 +66,9 @@ export function removeMediaOfBlocks(rows: { type: string; content: string }[]) {
   for (const r of rows) {
     if (r.type !== 'image' && r.type !== 'video') continue;
     try {
-      removeMedia(JSON.parse(r.content).uri);
+      const d = JSON.parse(r.content);
+      removeMedia(d.uri);
+      removeMedia(d.thumb);
     } catch {
       // битый JSON — пропускаем
     }

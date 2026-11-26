@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { Block, parseBlock } from '../../db/blocks';
+import { PAPER, PAPER_SHADOW } from '../../constants/palette';
+import { hapticTap } from '../../lib/feedback';
+import { MediaViewer } from '../MediaViewer';
+import { PressableScale } from '../PressableScale';
+import { MarkupEditor } from '../MarkupEditor';
+import { MarksOverlay } from '../MarksOverlay';
+import type { Mark } from '../../lib/marks';
+
+// Фото, приклеенное «скотчем». Нажатие — на весь экран, удержание — рисовать стрелки
+export function ImageBlock({ block, onChange }: { block: Block; onChange: (data: unknown) => void }) {
+  const d = parseBlock<'image'>(block);
+  const ratio = d.width && d.height ? d.width / d.height : 4 / 3;
+  const shownRatio = Math.max(ratio, 0.5);
+  const [open, setOpen] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  // отметки держим локально, чтобы после «Готово» они появились сразу
+  const [marks, setMarks] = useState<Mark[] | undefined>(d.marks);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+
+  const draw = () => {
+    hapticTap();
+    setOpen(false);
+    setDrawing(true);
+  };
+  return (
+    <View className="items-center">
+      <View
+        className="absolute z-10 h-5 w-16 rounded-sm"
+        style={{ top: -6, backgroundColor: '#FAC775', opacity: 0.7, transform: [{ rotate: '-4deg' }] }}
+      />
+      <PressableScale
+        onPress={() => {
+          hapticTap();
+          setOpen(true);
+        }}
+        onLongPress={draw}
+        delayLongPress={350}
+        scaleTo={0.98}
+        style={{
+          width: '100%',
+          borderRadius: 8,
+          // рамка-полароид: ночью чуть приглушаем, чтобы не слепила
+          backgroundColor: PAPER.dark ? '#DDD7C9' : '#fff',
+          padding: 8,
+          transform: [{ rotate: block.id % 2 ? '0.6deg' : '-0.6deg' }],
+          ...PAPER_SHADOW,
+        }}>
+        <View
+          style={{ width: '100%', aspectRatio: shownRatio, borderRadius: 4, overflow: 'hidden' }}
+          onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+          <Image source={{ uri: d.uri }} style={{ flex: 1 }} contentFit="cover" />
+          {/* у очень высоких фото карточка обрезана — тогда отметки показываем только на весь экран */}
+          {shownRatio === ratio ? <MarksOverlay marks={marks} width={size.w} height={size.h} /> : null}
+        </View>
+      </PressableScale>
+      <MediaViewer
+        media={open ? { kind: 'image', uri: d.uri, ratio, marks } : null}
+        onClose={() => setOpen(false)}
+        onDraw={draw}
+      />
+      <MarkupEditor
+        visible={drawing}
+        uri={d.uri}
+        ratio={ratio}
+        marks={marks}
+        onCancel={() => setDrawing(false)}
+        onSave={(m) => {
+          setDrawing(false);
+          setMarks(m);
+          onChange({ ...d, marks: m.length ? m : undefined });
+        }}
+      />
+    </View>
+  );
+}
+
+export function VideoBlock({ block }: { block: Block }) {
+  const d = parseBlock<'video'>(block);
+  const ratio = d.width && d.height ? d.width / d.height : 16 / 9;
+  const [open, setOpen] = useState(false);
+  const player = useVideoPlayer(d.uri, (p) => {
+    p.loop = false;
+  });
+  return (
+    <View className="rounded-lg bg-white p-2" style={PAPER_SHADOW}>
+      <VideoView
+        player={player}
+        style={{ width: '100%', aspectRatio: Math.max(ratio, 0.5), borderRadius: 4 }}
+        nativeControls
+        contentFit="contain"
+      />
+      <Pressable
+        hitSlop={8}
+        onPress={() => {
+          hapticTap();
+          player.pause();
+          setOpen(true);
+        }}
+        className="absolute right-4 top-4 rounded-md px-2 py-1"
+        style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Text style={{ color: '#fff', fontSize: 12 }}>⤢ На весь экран</Text>
+      </Pressable>
+      <MediaViewer media={open ? { kind: 'video', uri: d.uri } : null} onClose={() => setOpen(false)} />
+    </View>
+  );
+}

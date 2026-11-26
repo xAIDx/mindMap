@@ -43,7 +43,8 @@ export function pageSummary(p: PageRow) {
   try {
     if (p.thumb_json) {
       const d = JSON.parse(p.thumb_json);
-      thumb = p.thumb_type === 'image' ? (d.uri ?? null) : (d.thumb ?? null);
+      // у фото есть маленькая копия — в карточке показываем её
+      thumb = p.thumb_type === 'image' ? (d.thumb ?? d.uri ?? null) : (d.thumb ?? null);
     }
   } catch {}
   return { preview: preview.replace(/\s+/g, ' ').trim(), thumb };
@@ -199,6 +200,7 @@ export async function duplicatePage(db: SQLiteDatabase, id: number) {
         try {
           const d = JSON.parse(content);
           d.uri = duplicateMedia(d.uri);
+          if (d.thumb) d.thumb = duplicateMedia(d.thumb);
           content = JSON.stringify(d);
         } catch {
           // оставляем как есть

@@ -67,3 +67,6 @@ export default function TagScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../../components/ScreenError';

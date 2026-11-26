@@ -103,6 +103,8 @@ export default function SectionScreen() {
       />
 
       <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Новая папка"
         onPress={() => setDialog({ mode: 'create' })}
         scaleTo={0.9}
         style={{
@@ -142,3 +144,6 @@ export default function SectionScreen() {
     </PaperBackground>
   );
 }
+
+// экран упал — показываем ScreenError вместо вылета приложения
+export { ScreenError as ErrorBoundary } from '../../components/ScreenError';

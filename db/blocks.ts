@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
+import type { Mark } from '../lib/marks';
 
 export type BlockType =
   | 'text'
@@ -19,7 +20,8 @@ export type BlockData = {
   sticker: { text: string; color: string };
   checklist: { items: ChecklistItem[] };
   link: { url: string; site: string; title?: string; thumb?: string; author?: string };
-  image: { uri: string; width: number; height: number };
+  /** marks — стрелки и линии, нарисованные поверх фото */
+  image: { uri: string; width: number; height: number; marks?: Mark[]; /** уменьшенная копия для карточек */ thumb?: string };
   video: { uri: string; width: number; height: number };
   code: { code: string; lang: string };
 };

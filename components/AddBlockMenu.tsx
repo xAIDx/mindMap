@@ -88,6 +88,8 @@ export function AddBlockMenu({ bottom, disabled, onPick }: Props) {
               {ITEMS.map(({ kind, label, Icon, bg, fg }) => (
                 <PressableScale
                   key={kind}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
                   scaleTo={0.9}
                   onPress={() => {
                     hapticTap();
@@ -116,6 +118,8 @@ export function AddBlockMenu({ bottom, disabled, onPick }: Props) {
       ) : null}
 
       <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Добавить в запись"
         disabled={disabled}
         scaleTo={0.9}
         onPress={() => {
