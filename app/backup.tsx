@@ -117,7 +117,7 @@ export default function BackupScreen() {
           <Share2 size={26} color={PAPER.bg} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: PAPER.bg, ...hand(26) }}>{busy === 'save' ? 'Собираю копию…' : 'Сохранить копию'}</Text>
-            <Text style={{ color: '#D3D1C7', fontSize: 13 }}>
+            <Text style={{ color: PAPER.bg, opacity: 0.7, fontSize: 13 }}>
               {last ? `Последняя: ${formatWhen(Number(last))}` : 'Копий ещё не было'}
             </Text>
           </View>

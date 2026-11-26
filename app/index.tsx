@@ -396,7 +396,7 @@ function RecentCard({
             height: 40,
             borderRadius: 4,
             borderWidth: 2,
-            borderColor: '#fff',
+            borderColor: PAPER.card,
             transform: [{ rotate: '4deg' }],
           }}
         />

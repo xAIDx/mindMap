@@ -11,6 +11,7 @@ import { setSetting } from '../db/settings';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
 import { confirmAction, showMenu } from '../lib/menu';
+import { getThemeMode, setThemeMode, THEME_MODES, type ThemeMode } from '../lib/theme';
 import { FolderShape } from './FolderShape';
 import { NameDialog } from './NameDialog';
 import { PressableScale } from './PressableScale';
@@ -30,6 +31,16 @@ export function SectionsDrawer({ onClose }: Props) {
   );
   const [sound, setSound] = useState(isFeedbackEnabled());
   const trashCount = useLiveQuery(getTrashCount, [], 0, ['pages']);
+  const [theme, setTheme] = useState(getThemeMode());
+
+  const pickTheme = (m: ThemeMode) => {
+    if (m === theme) return;
+    hapticTap();
+    setTheme(m);
+    setSetting(db, 'theme', m);
+    // небольшая пауза, чтобы было видно нажатие, потом экраны перерисуются в новых цветах
+    setTimeout(() => setThemeMode(m), 120);
+  };
 
   const go = (path: '/trash' | '/backup') => {
     hapticTap();
@@ -146,9 +157,25 @@ export function SectionsDrawer({ onClose }: Props) {
         <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Резервная копия</Text>
       </Pressable>
 
+      <View className="mx-5 flex-row items-center border-t py-3" style={{ borderColor: PAPER.line, gap: 12 }}>
+        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Тема</Text>
+        <View className="flex-row rounded-full p-0.5" style={{ backgroundColor: PAPER.line }}>
+          {THEME_MODES.map(({ mode, label }) => (
+            <Pressable
+              key={mode}
+              onPress={() => pickTheme(mode)}
+              hitSlop={4}
+              className="rounded-full px-2.5 py-1"
+              style={{ backgroundColor: theme === mode ? PAPER.bg : 'transparent' }}>
+              <Text style={{ color: theme === mode ? PAPER.ink : PAPER.inkSoft, fontSize: 12 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
       <Pressable
         onPress={toggleSound}
-        className="mx-5 flex-row items-center justify-between border-t py-3"
+        className="mx-5 flex-row items-center justify-between py-3"
         style={{ borderColor: PAPER.line, marginBottom: insets.bottom + 8 }}>
         <Text style={{ color: PAPER.inkSoft }}>Звуки и вибрация</Text>
         <View

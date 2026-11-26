@@ -5,6 +5,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { scheduleOnRN } from 'react-native-worklets';
 import { setToastListener, type ToastRequest } from '../lib/toast';
 import { hapticTap } from '../lib/feedback';
+import { PAPER } from '../constants/palette';
 
 const SHOW_MS = 4500;
 
@@ -73,7 +74,7 @@ export function ToastHost() {
           right: 16,
           bottom: insets.bottom + 92,
           borderRadius: 16,
-          backgroundColor: '#2C2C2A',
+          backgroundColor: PAPER.toast,
           paddingLeft: 16,
           paddingRight: toast.actionLabel ? 6 : 16,
           paddingVertical: toast.actionLabel ? 6 : 14,
@@ -83,12 +84,12 @@ export function ToastHost() {
         },
         style,
       ]}>
-      <Text style={{ flex: 1, color: '#F1EFE8', fontSize: 15 }} numberOfLines={2}>
+      <Text style={{ flex: 1, color: PAPER.toastInk, fontSize: 15 }} numberOfLines={2}>
         {toast.message}
       </Text>
       {toast.actionLabel ? (
         <Pressable onPress={act} hitSlop={8} style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-          <Text style={{ color: '#FAC775', fontSize: 15, fontWeight: '600' }}>{toast.actionLabel}</Text>
+          <Text style={{ color: PAPER.toastAction, fontSize: 15, fontWeight: '600' }}>{toast.actionLabel}</Text>
         </Pressable>
       ) : null}
     </Animated.View>

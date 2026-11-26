@@ -1,12 +1,44 @@
-// Бумажная палитра: фон карточки + цвет текста на нём
-export const PAPER = {
+// Бумажная палитра: фон карточки + цвет текста на нём.
+// Две версии — дневная бумага и «ночная бумага» (тёмная тема)
+const LIGHT = {
+  dark: false,
   bg: '#F6F1E6',
   panel: '#EFE8D8',
   card: '#FBF8F1',
   line: '#B4B2A9',
   ink: '#2C2C2A',
   inkSoft: '#5F5E5A',
+  field: '#FFFFFF', // фон полей ввода в диалогах
+  veil: 'rgba(246,241,230,0.6)', // полупрозрачная бумага поверх экрана (меню «+»)
+  toast: '#2C2C2A',
+  toastInk: '#F1EFE8',
+  toastAction: '#FAC775',
+  code: '#2C2C2A',
 };
+
+const DARK: typeof LIGHT = {
+  dark: true,
+  bg: '#1C1B18',
+  panel: '#252320',
+  card: '#2B2925',
+  line: '#4A4740',
+  ink: '#ECE6D8',
+  inkSoft: '#A39E92',
+  field: '#33312C',
+  veil: 'rgba(28,27,24,0.7)',
+  toast: '#ECE6D8',
+  toastInk: '#2C2C2A',
+  toastAction: '#854F0B',
+  code: '#141311',
+};
+
+// Текущая палитра. Объект один и тот же, меняются только значения —
+// поэтому везде можно писать PAPER.ink, а при смене темы экраны перерисовываются (см. lib/theme.ts)
+export const PAPER = { ...LIGHT };
+
+export function applyPalette(dark: boolean) {
+  Object.assign(PAPER, dark ? DARK : LIGHT);
+}
 
 // Рукописный шрифт для заголовков (Caveat, есть кириллица)
 export const FONT = {

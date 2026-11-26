@@ -71,7 +71,7 @@ export function SideDrawer() {
 
   return (
     <Animated.View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#2C2C2A' }, backdrop]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }, backdrop]}>
         <Pressable style={{ flex: 1 }} onPress={closeDrawer} />
       </Animated.View>
       <GestureDetector gesture={pan}>

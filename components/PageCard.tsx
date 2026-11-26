@@ -92,7 +92,7 @@ export function PageCard({ page, color, index, folderName, onPress, onLongPress 
               height: 58,
               borderRadius: 6,
               borderWidth: 3,
-              borderColor: '#fff',
+              borderColor: PAPER.card,
               transform: [{ rotate: '3deg' }],
             }}
           />

@@ -63,7 +63,7 @@ export function AddBlockMenu({ bottom, disabled, onPick }: Props) {
     <>
       {open ? (
         <>
-          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(246,241,230,0.6)' }, backdrop]}>
+          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: PAPER.veil }, backdrop]}>
             <Pressable style={{ flex: 1 }} onPress={() => close()} />
           </Animated.View>
           <Animated.View

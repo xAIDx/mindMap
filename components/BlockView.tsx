@@ -80,7 +80,8 @@ type InnerProps = {
   onFocus?: () => void;
 };
 
-const TEXT_STYLE = { color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, paddingRight: 4 } as const;
+// функция, а не константа: цвет берётся из текущей темы
+const textStyle = () => ({ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, paddingRight: 4 }) as const;
 
 // Текст: по умолчанию просто текст (страница свободно листается),
 // нажал на абзац — он становится полем ввода с курсором там, куда нажал
@@ -187,7 +188,7 @@ function TextBlock({
           onTextLayout={(e) => {
             lines.current = e.nativeEvent.lines;
           }}
-          style={TEXT_STYLE}>
+          style={textStyle()}>
           {text}
         </Text>
         {/* последний абзац тянется вниз: нажал на пустое место — пишешь */}
@@ -239,7 +240,7 @@ function TextBlock({
           reportCaret('end');
         }
       }}
-      style={[TEXT_STYLE, isLast && { minHeight: 260, textAlignVertical: 'top' }]}
+      style={[textStyle(), isLast && { minHeight: 260, textAlignVertical: 'top' }]}
     />
   );
 }
@@ -443,7 +444,8 @@ function ImageBlock({ block }: { block: Block }) {
         style={{
           width: '100%',
           borderRadius: 8,
-          backgroundColor: '#fff',
+          // рамка-полароид: ночью чуть приглушаем, чтобы не слепила
+          backgroundColor: PAPER.dark ? '#DDD7C9' : '#fff',
           padding: 8,
           transform: [{ rotate: block.id % 2 ? '0.6deg' : '-0.6deg' }],
           ...PAPER_SHADOW,
@@ -499,7 +501,7 @@ function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
   const save = useDebouncedCallback((d: BlockData['code']) => onChange(d));
 
   return (
-    <View className="overflow-hidden rounded-xl" style={{ backgroundColor: '#2C2C2A' }}>
+    <View className="overflow-hidden rounded-xl" style={{ backgroundColor: PAPER.code }}>
       <View
         className="flex-row items-center justify-between px-3 py-1.5"
         style={{ backgroundColor: '#444441' }}>

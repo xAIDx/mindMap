@@ -63,7 +63,7 @@ function DialogBody({
           placeholderTextColor={PAPER.inkSoft}
           autoFocus
           className="rounded-xl px-3 py-2 text-base"
-          style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: PAPER.line, color: PAPER.ink }}
+          style={{ backgroundColor: PAPER.field, borderWidth: 1, borderColor: PAPER.line, color: PAPER.ink }}
           onSubmitEditing={save}
         />
         {error ? <Text className="mt-1 text-sm text-red-700">{error}</Text> : null}

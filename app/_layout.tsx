@@ -1,5 +1,6 @@
 import '../global.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { StatusBar } from 'expo-status-bar';
 import { AppState } from 'react-native';
 import { refreshWidget } from '../widget/refresh';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -17,6 +18,17 @@ import { purgeTrash, TRASH_DAYS } from '../db/pages';
 import { autoBackupIfDue } from '../lib/autoBackup';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
 import { FONT, PAPER } from '../constants/palette';
+import { getThemeVersion, parseThemeMode, setThemeMode, subscribeTheme } from '../lib/theme';
+import * as Sentry from '@sentry/react-native';
+
+Sentry.init({
+  // DSN публичный, его можно хранить в коде
+  dsn: 'https://f5b01da42db618c139043d1604f75419@o4512498756419584.ingest.de.sentry.io/4512498761072720',
+  // в dev ошибки и так видны в терминале — шлём только из собранного APK
+  enabled: !__DEV__,
+  // личные заметки: без IP/пользователя и без записи экрана
+  sendDefaultPii: false,
+});
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -24,13 +36,15 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 async function init(db: SQLiteDatabase) {
   await migrate(db);
   setFeedbackEnabled((await getSetting(db, 'sound')) !== 'off');
+  // тему ставим до первого кадра, чтобы не мигнуло светлым
+  setThemeMode(parseThemeMode(await getSetting(db, 'theme')));
   // записи, пролежавшие в корзине дольше 30 дней, удаляем насовсем
   purgeTrash(db, TRASH_DAYS).catch(console.warn);
   // автокопия раз в неделю — чуть позже, чтобы не тормозить запуск
   setTimeout(() => autoBackupIfDue(db).catch(console.warn), 8000);
 }
 
-export default function RootLayout() {
+export default Sentry.wrap(function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ Caveat_500Medium, Caveat_700Bold });
   // Страховка: если шрифт почему-то грузится дольше 2.5 с — показываем приложение без него
   const [timedOut, setTimedOut] = useState(false);
@@ -57,41 +71,54 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
+  // сменилась тема — пересоздаём экраны, чтобы они взяли новые цвета
+  const themeVersion = useSyncExternalStore(subscribeTheme, getThemeVersion);
+
   if (!ready) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SQLiteProvider databaseName="mindmap.db" onInit={init} options={{ enableChangeListener: true }}>
-        {/* Стек: каждый раздел/папка/запись — новый экран с плавным сдвигом, «назад» плавно возвращает */}
-        <Stack
-          screenOptions={{
-            animation: 'slide_from_right',
-            animationDuration: 280,
-            gestureEnabled: true,
-            headerStyle: { backgroundColor: PAPER.bg },
-            headerShadowVisible: false,
-            headerTintColor: PAPER.ink,
-            headerTitleStyle: { fontFamily: FONT.hand, fontSize: 28 },
-            headerBackButtonDisplayMode: 'minimal',
-            contentStyle: { backgroundColor: PAPER.bg },
-            headerRight: () => <HeaderMenuButton />,
-          }}>
-          <Stack.Screen
-            name="index"
-            options={{ title: 'mindMap', headerLeft: () => <HeaderMenuButton />, headerRight: () => null }}
-          />
-          <Stack.Screen name="section/[id]" options={{ title: '' }} />
-          <Stack.Screen name="folder/[id]" options={{ title: '' }} />
-          <Stack.Screen name="page/[id]" options={{ title: '' }} />
-          <Stack.Screen name="share" options={{ title: 'Куда сохранить?', headerRight: () => null }} />
-          <Stack.Screen name="trash" options={{ title: 'Корзина' }} />
-          <Stack.Screen name="tag/[name]" options={{ title: '' }} />
-          <Stack.Screen name="backup" options={{ title: 'Резервная копия' }} />
-        </Stack>
-        <SideDrawer />
-        <ToastHost />
-        <MenuHost />
+        <AppShell key={themeVersion} />
       </SQLiteProvider>
     </GestureHandlerRootView>
+  );
+});
+
+// Всё, что зависит от цветов темы. При смене темы монтируется заново (key в RootLayout)
+function AppShell() {
+  return (
+    <>
+      <StatusBar style={PAPER.dark ? 'light' : 'dark'} />
+      {/* Стек: каждый раздел/папка/запись — новый экран с плавным сдвигом, «назад» плавно возвращает */}
+      <Stack
+        screenOptions={{
+          animation: 'slide_from_right',
+          animationDuration: 280,
+          gestureEnabled: true,
+          headerStyle: { backgroundColor: PAPER.bg },
+          headerShadowVisible: false,
+          headerTintColor: PAPER.ink,
+          headerTitleStyle: { fontFamily: FONT.hand, fontSize: 28 },
+          headerBackButtonDisplayMode: 'minimal',
+          contentStyle: { backgroundColor: PAPER.bg },
+          headerRight: () => <HeaderMenuButton />,
+        }}>
+        <Stack.Screen
+          name="index"
+          options={{ title: 'mindMap', headerLeft: () => <HeaderMenuButton />, headerRight: () => null }}
+        />
+        <Stack.Screen name="section/[id]" options={{ title: '' }} />
+        <Stack.Screen name="folder/[id]" options={{ title: '' }} />
+        <Stack.Screen name="page/[id]" options={{ title: '' }} />
+        <Stack.Screen name="share" options={{ title: 'Куда сохранить?', headerRight: () => null }} />
+        <Stack.Screen name="trash" options={{ title: 'Корзина' }} />
+        <Stack.Screen name="tag/[name]" options={{ title: '' }} />
+        <Stack.Screen name="backup" options={{ title: 'Резервная копия' }} />
+      </Stack>
+      <SideDrawer />
+      <ToastHost />
+      <MenuHost />
+    </>
   );
 }
