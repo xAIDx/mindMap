@@ -240,6 +240,7 @@ export default function Home() {
                   <FolderCard
                     name={s.name}
                     color={s.color}
+                    cover={s.cover}
                     subtitle={`${foldersLabel(s.folders_count)} · ${recordsLabel(s.pages_count)}`}
                     onPress={() => openSection(s.id)}
                   />
@@ -334,8 +335,8 @@ export default function Home() {
         title="Новый раздел"
         placeholder="Название раздела"
         onCancel={() => setNewSection(false)}
-        onSave={async (name, color) => {
-          const id = await createFolder(db, name, null, color);
+        onSave={async (name, color, cover) => {
+          const id = await createFolder(db, name, null, color, null, cover);
           playSound('pencil');
           setNewSection(false);
           openSection(id);

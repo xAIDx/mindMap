@@ -29,9 +29,9 @@ const index: SearchIndex = {
     page(2, 'Смоки на А', 'Ёлка у стены'),
     page(3, 'Частицы за курсором', 'requestAnimationFrame', 'JS-анимации'),
   ],
-  sections: [{ id: 10, parent_id: null, name: 'Лайнапы Совы', color: '#BA7517', icon: null, sort: 0 }],
+  sections: [{ id: 10, parent_id: null, name: 'Лайнапы Совы', color: '#BA7517', icon: null, cover: null, sort: 0 }],
   folders: [
-    { id: 1, parent_id: 10, name: 'Ascent', color: '#FAC775', icon: null, sort: 0, section_name: 'Лайнапы Совы', section_color: '#BA7517' },
+    { id: 1, parent_id: 10, name: 'Ascent', color: '#FAC775', icon: null, cover: null, sort: 0, section_name: 'Лайнапы Совы', section_color: '#BA7517' },
   ],
 };
 

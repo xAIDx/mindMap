@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { removeMediaOfBlocks } from '../lib/media';
+import { removeMedia, removeMediaOfBlocks } from '../lib/media';
+import { isPhotoCover } from '../lib/cover';
 
 export type Folder = {
   id: number;
@@ -7,6 +8,8 @@ export type Folder = {
   name: string;
   color: string;
   icon: string | null;
+  /** обложка: 'pattern:grid' и т.п. или путь к фото; null — без обложки */
+  cover: string | null;
   sort: number;
 };
 
@@ -37,20 +40,36 @@ export async function createFolder(
   name: string,
   parentId: number | null = null,
   color = '#FAC775',
-  icon: string | null = null
+  icon: string | null = null,
+  cover: string | null = null
 ) {
   const res = await db.runAsync(
-    'INSERT INTO folders (parent_id, name, color, icon) VALUES (?, ?, ?, ?)',
+    'INSERT INTO folders (parent_id, name, color, icon, cover) VALUES (?, ?, ?, ?, ?)',
     parentId,
     name,
     color,
-    icon
+    icon,
+    cover
   );
   return res.lastInsertRowId;
 }
 
-export function updateFolder(db: SQLiteDatabase, id: number, name: string, color: string) {
-  return db.runAsync('UPDATE folders SET name = ?, color = ? WHERE id = ?', name, color, id);
+// cover: undefined — не трогать обложку, null — убрать
+export async function updateFolder(
+  db: SQLiteDatabase,
+  id: number,
+  name: string,
+  color: string,
+  cover?: string | null
+) {
+  if (cover === undefined) {
+    await db.runAsync('UPDATE folders SET name = ?, color = ? WHERE id = ?', name, color, id);
+    return;
+  }
+  const old = await db.getFirstAsync<{ cover: string | null }>('SELECT cover FROM folders WHERE id = ?', id);
+  await db.runAsync('UPDATE folders SET name = ?, color = ?, cover = ? WHERE id = ?', name, color, cover, id);
+  // старое фото больше не нужно — удаляем файл
+  if (old?.cover && old.cover !== cover && isPhotoCover(old.cover)) removeMedia(old.cover);
 }
 
 // Удалить папку/раздел со всем содержимым — и убрать файлы фото/видео внутри
@@ -64,8 +83,16 @@ export async function deleteFolder(db: SQLiteDatabase, id: number) {
      WHERE p.folder_id IN (SELECT id FROM tree) AND b.type IN ('image', 'video')`,
     id
   );
+  const covers = await db.getAllAsync<{ cover: string | null }>(
+    `WITH RECURSIVE tree(id) AS (
+       SELECT ? UNION ALL SELECT f.id FROM folders f JOIN tree ON f.parent_id = tree.id
+     )
+     SELECT cover FROM folders WHERE id IN (SELECT id FROM tree)`,
+    id
+  );
   await db.runAsync('DELETE FROM folders WHERE id = ?', id);
   removeMediaOfBlocks(media);
+  for (const c of covers) if (isPhotoCover(c.cover)) removeMedia(c.cover!);
 }
 
 // Разделы для главного экрана: сколько в них папок и записей

@@ -9,6 +9,7 @@ import { getTrashCount } from '../db/pages';
 import { ArchiveRestore, Trash2 } from 'lucide-react-native';
 import { setSetting } from '../db/settings';
 import { hand, PAPER, textOn } from '../constants/palette';
+import { coverPattern } from '../lib/cover';
 import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
 import { confirmAction, showMenu } from '../lib/menu';
 import { getThemeMode, setThemeMode, THEME_MODES, type ThemeMode } from '../lib/theme';
@@ -107,7 +108,13 @@ export function SectionsDrawer({ onClose }: Props) {
             onLongPress={() => sectionMenu(s)}
             delayLongPress={300}
             style={{ marginBottom: 12 }}>
-            <FolderShape color={s.color} tab={9} tabRatio={0.6} radius={12}>
+            <FolderShape
+              color={s.color}
+              tab={9}
+              tabRatio={0.6}
+              radius={12}
+              pattern={coverPattern(s.cover)}
+              patternColor={textOn(s.color)}>
               <View style={{ height: 46, justifyContent: 'center', paddingHorizontal: 16 }}>
                 <Text
                   style={{
@@ -194,13 +201,14 @@ export function SectionsDrawer({ onClose }: Props) {
         placeholder="Название раздела"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
+        initialCover={dialog?.mode === 'edit' ? dialog.folder.cover : null}
         onCancel={() => setDialog(null)}
-        onSave={async (name, color) => {
+        onSave={async (name, color, cover) => {
           if (dialog?.mode === 'edit') {
-            await updateFolder(db, dialog.folder.id, name, color);
+            await updateFolder(db, dialog.folder.id, name, color, cover);
             setDialog(null);
           } else {
-            const id = await createFolder(db, name, null, color);
+            const id = await createFolder(db, name, null, color, null, cover);
             playSound('pencil');
             setDialog(null);
             open(id);

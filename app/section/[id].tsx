@@ -80,6 +80,7 @@ export default function SectionScreen() {
             <FolderCard
               name={item.name}
               color={item.color}
+              cover={item.cover}
               subtitle={recordsLabel(item.pages_count)}
               onPress={() => {
                 playSound('flip');
@@ -126,12 +127,13 @@ export default function SectionScreen() {
         placeholder="Название папки"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
+        initialCover={dialog?.mode === 'edit' ? dialog.folder.cover : null}
         onCancel={() => setDialog(null)}
-        onSave={async (name, color) => {
+        onSave={async (name, color, cover) => {
           if (dialog?.mode === 'edit') {
-            await updateFolder(db, dialog.folder.id, name, color);
+            await updateFolder(db, dialog.folder.id, name, color, cover);
           } else {
-            await createFolder(db, name, sectionId, color);
+            await createFolder(db, name, sectionId, color, null, cover);
             playSound('pencil');
           }
           setDialog(null);

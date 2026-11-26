@@ -75,4 +75,13 @@ export async function migrate(db: SQLiteDatabase) {
     }
     await db.execAsync('PRAGMA user_version = 2;');
   }
+
+  if (version < 3) {
+    // обложка папки: узор ('pattern:grid') или путь к фото
+    const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(folders)');
+    if (!cols.some((c) => c.name === 'cover')) {
+      await db.execAsync('ALTER TABLE folders ADD COLUMN cover TEXT');
+    }
+    await db.execAsync('PRAGMA user_version = 3;');
+  }
 }

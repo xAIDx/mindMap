@@ -102,6 +102,7 @@ export async function restoreBackup(db: SQLiteDatabase, uri: string) {
       // пути к файлам могли поменяться (другой телефон) — переписываем
       if (manifest.mediaDir && manifest.mediaDir !== dir.uri) {
         await db.runAsync('UPDATE blocks SET content = replace(content, ?, ?)', manifest.mediaDir, dir.uri);
+        await db.runAsync('UPDATE folders SET cover = replace(cover, ?, ?) WHERE cover IS NOT NULL', manifest.mediaDir, dir.uri);
       }
     });
   } finally {
