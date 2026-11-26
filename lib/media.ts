@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 
 export type PickedMedia = { uri: string; width: number; height: number };
 
-function mediaDir() {
+export function mediaDir() {
   const dir = new Directory(Paths.document, 'media');
   if (!dir.exists) dir.create();
   return dir;
@@ -14,7 +14,7 @@ export function saveToApp(uri: string) {
   const ext = uri.match(/\.[a-z0-9]{2,5}(?=$|\?)/i)?.[0] ?? '';
   const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
   const dest = new File(mediaDir(), name);
-  new File(uri).copy(dest);
+  new File(uri).copySync(dest);
   return dest.uri;
 }
 
@@ -35,5 +35,26 @@ export function removeMedia(uri?: string) {
     if (f.exists) f.delete();
   } catch {
     // файл уже удалён — ничего страшного
+  }
+}
+
+// Удалить файлы фото/видео, которые лежат в блоках (по JSON из базы)
+export function removeMediaOfBlocks(rows: { type: string; content: string }[]) {
+  for (const r of rows) {
+    if (r.type !== 'image' && r.type !== 'video') continue;
+    try {
+      removeMedia(JSON.parse(r.content).uri);
+    } catch {
+      // битый JSON — пропускаем
+    }
+  }
+}
+
+// Сделать копию файла фото/видео (для дублирования записи)
+export function duplicateMedia(uri: string) {
+  try {
+    return saveToApp(uri);
+  } catch {
+    return uri;
   }
 }

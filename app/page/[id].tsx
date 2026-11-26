@@ -5,12 +5,13 @@ import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'exp
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import { deletePage, getPage, Page, touchPage, updatePageTitle } from '../../db/pages';
+import { deletePage, getPage, Page, restorePage, touchPage, trashPage, updatePageTitle } from '../../db/pages';
 import {
   addBlock,
   Block,
   BlockData,
   deleteBlock,
+  restoreBlock,
   getBlocks,
   moveBlock,
   parseBlock,
@@ -21,7 +22,7 @@ import { extractUrl, fetchLinkPreview } from '../../lib/linkPreview';
 import { pickMedia, removeMedia } from '../../lib/media';
 import { addTagToPage, getPageTags, removeTagFromPage, Tag } from '../../db/tags';
 import { Folder, getFolder } from '../../db/folders';
-import { useLiveQuery } from '../../db/useLiveQuery';
+import { useScreenQuery } from '../../db/useLiveQuery';
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { BlockView } from '../../components/BlockView';
@@ -32,7 +33,8 @@ import { Trash2 } from 'lucide-react-native';
 import { PaperBackground } from '../../components/PaperBackground';
 import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
 import { SortableBlocks } from '../../components/SortableBlocks';
-import { confirmAction, showMenu } from '../../lib/menu';
+import { showMenu } from '../../lib/menu';
+import { showToast } from '../../lib/toast';
 
 // Блоки, которые создаются сразу пустыми
 type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code';
@@ -59,13 +61,14 @@ export default function PageScreen() {
     paddingBottom: keyboard.height.value > 0 ? keyboard.height.value + bottomInset : 0,
   }));
 
-  const page = useLiveQuery((d) => getPage(d, pageId), [pageId], null as Page | null);
-  const blocks = useLiveQuery((d) => getBlocks(d, pageId), [pageId], [] as Block[]);
-  const tags = useLiveQuery((d) => getPageTags(d, pageId), [pageId], [] as Tag[]);
-  const folder = useLiveQuery(
+  const page = useScreenQuery((d) => getPage(d, pageId), [pageId], null as Page | null, ['pages']);
+  const blocks = useScreenQuery((d) => getBlocks(d, pageId), [pageId], [] as Block[], ['blocks']);
+  const tags = useScreenQuery((d) => getPageTags(d, pageId), [pageId], [] as Tag[], ['tags', 'page_tags']);
+  const folder = useScreenQuery(
     (d) => (page ? getFolder(d, page.folder_id) : Promise.resolve(null)),
     [page?.folder_id],
-    null as Folder | null
+    null as Folder | null,
+    ['folders']
   );
 
   const [title, setTitle] = useState('');
@@ -107,10 +110,11 @@ export default function PageScreen() {
   );
 
   const confirmDeletePage = useCallback(() => {
-    confirmAction('Удалить запись?', 'Это нельзя отменить.', async () => {
-      playSound('rustle');
-      await deletePage(db, pageId);
+    hapticTap();
+    playSound('rustle');
+    trashPage(db, pageId).then(() => {
       router.back();
+      showToast({ message: 'Запись в корзине', actionLabel: 'Вернуть', onAction: () => restorePage(db, pageId) });
     });
   }, [db, pageId]);
 
@@ -167,12 +171,18 @@ export default function PageScreen() {
     }
   };
 
-  const removeBlock = (b: Block) => {
+  const removeBlock = async (b: Block) => {
     playSound('rustle');
-    if (b.type === 'image' || b.type === 'video') {
-      removeMedia(parseBlock<'image'>(b).uri);
-    }
-    deleteBlock(db, b.id);
+    await deleteBlock(db, b.id);
+    showToast({
+      message: 'Блок удалён',
+      actionLabel: 'Вернуть',
+      onAction: () => restoreBlock(db, b).catch(() => {}),
+      // файл фото/видео стираем, только когда «Вернуть» уже не нажать
+      onExpire: () => {
+        if (b.type === 'image' || b.type === 'video') removeMedia(parseBlock<'image'>(b).uri);
+      },
+    });
   };
 
   const onAdd = (kind: AddKind) => {
@@ -221,10 +231,19 @@ export default function PageScreen() {
           {tags.map((t) => (
             <Pressable
               key={t.id}
-              onPress={() =>
-                confirmAction(`#${t.name}`, 'Убрать метку с записи?', () =>
-                  removeTagFromPage(db, pageId, t.id), 'Убрать')
-              }
+              onPress={() => {
+                hapticTap();
+                showMenu({
+                  title: `#${t.name}`,
+                  actions: [
+                    {
+                      label: 'Все записи с этой меткой',
+                      onPress: () => router.push({ pathname: '/tag/[name]', params: { name: t.name } }),
+                    },
+                    { label: 'Убрать с записи', destructive: true, onPress: () => removeTagFromPage(db, pageId, t.id) },
+                  ],
+                });
+              }}
               className="rounded-full px-2.5 py-0.5"
               style={{ backgroundColor: PAPER.panel, borderWidth: 1, borderColor: PAPER.line }}>
               <Text className="text-xs" style={{ color: PAPER.inkSoft }}>
@@ -283,7 +302,7 @@ export default function PageScreen() {
       <PromptDialog
         visible={dialog === 'tag'}
         title="Новая метка"
-        placeholder="Например: атака"
+        placeholder="Название метки"
         onCancel={() => setDialog(null)}
         onSave={async (v) => {
           await addTagToPage(db, pageId, v);
@@ -295,7 +314,7 @@ export default function PageScreen() {
       <PromptDialog
         visible={dialog === 'link'}
         title="Ссылка"
-        placeholder="Вставь ссылку из TikTok, YouTube или сайта"
+        placeholder="Ссылка"
         initialValue={linkInitial}
         onCancel={() => setDialog(null)}
         onSave={addLink}

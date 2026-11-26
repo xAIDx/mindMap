@@ -59,7 +59,7 @@ function TextBlock({ block, autoFocus, onChange }: InnerProps) {
         setText(t);
         save(t);
       }}
-      placeholder="Начни писать…"
+      placeholder="Текст"
       placeholderTextColor={PAPER.line}
       className="text-base"
       style={{ color: PAPER.ink, lineHeight: 22, paddingVertical: 4 }}
@@ -80,7 +80,7 @@ function HeadingBlock({ block, autoFocus, onChange }: InnerProps) {
         setText(t);
         save(t);
       }}
-      placeholder="Заголовок раздела"
+      placeholder="Заголовок"
       placeholderTextColor={PAPER.line}
       className="rounded-md px-3 py-1.5 text-center text-sm"
       style={{
@@ -120,13 +120,12 @@ function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
           setText(t);
           save({ text: t, color });
         }}
-        placeholder="Напиши что-нибудь…"
+        placeholder="Текст стикера"
         placeholderTextColor={ink}
         style={{
           color: ink,
-          paddingVertical: 0,
-          paddingRight: 30,
           ...hand(24, true),
+          paddingRight: 34,
         }}
       />
       <View ref={dotRef} collapsable={false} style={{ position: 'absolute', right: 10, top: 10 }}>
@@ -184,7 +183,7 @@ function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
             autoFocus={autoFocus && i === 0}
             value={item.text}
             onChangeText={(t) => update(items.map((it, k) => (k === i ? { ...it, text: t } : it)))}
-            placeholder="Что нужно сделать"
+            placeholder="Пункт списка"
             placeholderTextColor={PAPER.line}
             className="flex-1 text-base"
             style={{
@@ -354,7 +353,7 @@ function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
           setCode(t);
           save({ code: t, lang });
         }}
-        placeholder="Вставь или напиши код"
+        placeholder="Код"
         placeholderTextColor="#888780"
         autoCapitalize="none"
         autoCorrect={false}

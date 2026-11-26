@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { Pin } from 'lucide-react-native';
 import { pageSummary, type PageRow } from '../db/pages';
 import { hand, PAPER, PAPER_SHADOW } from '../constants/palette';
 import { plural } from '../lib/plural';
@@ -9,6 +10,8 @@ type Props = {
   page: PageRow;
   color: string;
   index: number;
+  /** показать, из какой папки запись (на главном экране и в поиске) */
+  folderName?: string;
   onPress: () => void;
   onLongPress: () => void;
 };
@@ -23,7 +26,7 @@ function formatDate(sec: number) {
 }
 
 // Запись в списке — как листок из блокнота с полоской скотча цвета папки
-export function PageCard({ page, color, index, onPress, onLongPress }: Props) {
+export function PageCard({ page, color, index, folderName, onPress, onLongPress }: Props) {
   const { preview, thumb } = pageSummary(page);
   const tags = page.tags ? page.tags.split(',') : [];
   const extras = [
@@ -65,11 +68,14 @@ export function PageCard({ page, color, index, onPress, onLongPress }: Props) {
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
-          <Text
-            style={{ color: PAPER.ink, ...hand(26, true) }}
-            numberOfLines={1}>
-            {page.title || 'Без названия'}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {page.pinned ? (
+              <Pin size={16} color={color === PAPER.line ? PAPER.inkSoft : PAPER.ink} fill={color} strokeWidth={2} />
+            ) : null}
+            <Text style={{ flex: 1, color: PAPER.ink, ...hand(26, true) }} numberOfLines={1}>
+              {page.title || 'Без названия'}
+            </Text>
+          </View>
           {preview ? (
             <Text className="mt-0.5 text-sm" style={{ color: PAPER.inkSoft, lineHeight: 19 }} numberOfLines={2}>
               {preview}
@@ -109,6 +115,7 @@ export function PageCard({ page, color, index, onPress, onLongPress }: Props) {
           </Text>
         ) : null}
         <Text className="text-xs" style={{ color: PAPER.inkSoft, marginLeft: 'auto', opacity: 0.8 }}>
+          {folderName ? `${folderName} · ` : ''}
           {formatDate(page.updated_at)}
         </Text>
       </View>

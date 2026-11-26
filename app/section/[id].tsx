@@ -11,7 +11,7 @@ import {
   getFolder,
   updateFolder,
 } from '../../db/folders';
-import { useLiveQuery } from '../../db/useLiveQuery';
+import { useScreenQuery } from '../../db/useLiveQuery';
 import { FolderCard } from '../../components/FolderCard';
 import { NameDialog } from '../../components/NameDialog';
 import { PAPER, PAPER_SHADOW } from '../../constants/palette';
@@ -29,8 +29,11 @@ export default function SectionScreen() {
   const db = useSQLiteContext();
   const navigation = useNavigation();
 
-  const section = useLiveQuery((d) => getFolder(d, sectionId), [sectionId], null as Folder | null);
-  const folders = useLiveQuery((d) => getChildren(d, sectionId), [sectionId], [] as FolderWithCount[]);
+  const section = useScreenQuery((d) => getFolder(d, sectionId), [sectionId], null as Folder | null, ['folders']);
+  const folders = useScreenQuery((d) => getChildren(d, sectionId), [sectionId], [] as FolderWithCount[], [
+    'folders',
+    'pages',
+  ]);
 
   const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; folder: Folder } | null>(
     null
@@ -120,7 +123,7 @@ export default function SectionScreen() {
       <NameDialog
         visible={dialog !== null}
         title={dialog?.mode === 'edit' ? 'Изменить папку' : 'Новая папка'}
-        placeholder="Название папки, например «Ascent»"
+        placeholder="Название папки"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
         onCancel={() => setDialog(null)}

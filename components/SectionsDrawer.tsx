@@ -5,6 +5,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFolder, deleteFolder, Folder, getSections, updateFolder } from '../db/folders';
 import { useLiveQuery } from '../db/useLiveQuery';
+import { getTrashCount } from '../db/pages';
+import { ArchiveRestore, Trash2 } from 'lucide-react-native';
 import { setSetting } from '../db/settings';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
@@ -21,12 +23,19 @@ export const DRAWER_RADIUS = 28;
 export function SectionsDrawer({ onClose }: Props) {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
-  const sections = useLiveQuery(getSections, [], [] as Folder[]);
+  const sections = useLiveQuery(getSections, [], [] as Folder[], ['folders']);
 
   const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; folder: Folder } | null>(
     null
   );
   const [sound, setSound] = useState(isFeedbackEnabled());
+  const trashCount = useLiveQuery(getTrashCount, [], 0, ['pages']);
+
+  const go = (path: '/trash' | '/backup') => {
+    hapticTap();
+    onClose();
+    router.push(path);
+  };
 
   const toggleSound = () => {
     const next = !sound;
@@ -127,6 +136,16 @@ export function SectionsDrawer({ onClose }: Props) {
         ) : null}
       </ScrollView>
 
+      <Pressable onPress={() => go('/trash')} className="mx-5 flex-row items-center border-t py-3" style={{ borderColor: PAPER.line, gap: 12 }}>
+        <Trash2 size={20} color={PAPER.inkSoft} />
+        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Корзина</Text>
+        {trashCount ? <Text style={{ color: PAPER.inkSoft, fontSize: 13 }}>{trashCount}</Text> : null}
+      </Pressable>
+      <Pressable onPress={() => go('/backup')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
+        <ArchiveRestore size={20} color={PAPER.inkSoft} />
+        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Резервная копия</Text>
+      </Pressable>
+
       <Pressable
         onPress={toggleSound}
         className="mx-5 flex-row items-center justify-between border-t py-3"
@@ -145,7 +164,7 @@ export function SectionsDrawer({ onClose }: Props) {
       <NameDialog
         visible={dialog !== null}
         title={dialog?.mode === 'edit' ? 'Изменить раздел' : 'Новый раздел'}
-        placeholder="Название раздела, например «Лайнапы»"
+        placeholder="Название раздела"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
         onCancel={() => setDialog(null)}

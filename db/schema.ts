@@ -48,4 +48,31 @@ export async function migrate(db: SQLiteDatabase) {
       value TEXT NOT NULL
     );
   `);
+
+  // Изменения схемы по версиям — старые базы обновляются сами, данные не теряются
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const version = row?.user_version ?? 0;
+
+  if (version < 1) {
+    // корзина: удалённые записи помечаются временем удаления
+    const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pages)');
+    if (!cols.some((c) => c.name === 'deleted_at')) {
+      await db.execAsync('ALTER TABLE pages ADD COLUMN deleted_at INTEGER');
+    }
+    await db.execAsync(`
+      CREATE INDEX IF NOT EXISTS idx_pages_folder ON pages(folder_id, deleted_at);
+      CREATE INDEX IF NOT EXISTS idx_blocks_page ON blocks(page_id, sort);
+      CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id);
+      PRAGMA user_version = 1;
+    `);
+  }
+
+  if (version < 2) {
+    // закреплённые записи
+    const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pages)');
+    if (!cols.some((c) => c.name === 'pinned')) {
+      await db.execAsync('ALTER TABLE pages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+    }
+    await db.execAsync('PRAGMA user_version = 2;');
+  }
 }

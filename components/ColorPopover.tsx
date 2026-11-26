@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { FOLDER_COLORS, PAPER, PAPER_SHADOW } from '../constants/palette';
@@ -23,7 +24,8 @@ export function ColorPopover({ anchor, value, onPick, onClose }: Props) {
 }
 
 function PopoverBody({ anchor, value, onPick, onClose }: Props & { anchor: Anchor }) {
-  const { width: screenW } = useWindowDimensions();
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
 
   useEffect(() => {
@@ -47,6 +49,12 @@ function PopoverBody({ anchor, value, onPick, onClose }: Props & { anchor: Ancho
   }));
 
   const right = Math.max(8, screenW - (anchor.x + anchor.w) - 4);
+  // высота палитры: 3 ряда по 40 + отступы
+  const rows = Math.ceil(FOLDER_COLORS.length / 4);
+  const popH = rows * 40 + (rows - 1) * 8 + 24 + 2;
+  // если снизу не помещается — открываем вверх от кружка
+  const fitsBelow = anchor.y + anchor.h + 6 + popH < screenH - insets.bottom - 12;
+  const top = fitsBelow ? anchor.y + anchor.h + 6 : Math.max(insets.top + 8, anchor.y - popH - 6);
 
   return (
     <Pressable style={{ flex: 1 }} onPress={() => close()}>
@@ -54,7 +62,7 @@ function PopoverBody({ anchor, value, onPick, onClose }: Props & { anchor: Ancho
         style={[
           {
             position: 'absolute',
-            top: anchor.y + anchor.h + 6,
+            top,
             right,
             width: 4 * 40 + 3 * 8 + 24,
             padding: 12,
@@ -62,7 +70,7 @@ function PopoverBody({ anchor, value, onPick, onClose }: Props & { anchor: Ancho
             backgroundColor: PAPER.bg,
             borderWidth: 1,
             borderColor: PAPER.line,
-            transformOrigin: 'top right',
+            transformOrigin: fitsBelow ? 'top right' : 'bottom right',
             ...PAPER_SHADOW,
             elevation: 8,
           },

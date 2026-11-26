@@ -7,7 +7,7 @@ import { Image } from 'expo-image';
 import { Folder, FolderWithCount, getChildren, getSections } from '../db/folders';
 import { createPage, getPages, PageRow, touchPage } from '../db/pages';
 import { addBlock } from '../db/blocks';
-import { useLiveQuery } from '../db/useLiveQuery';
+import { useScreenQuery } from '../db/useLiveQuery';
 import { extractUrl, fetchLinkPreview, LinkPreview } from '../lib/linkPreview';
 import { saveToApp } from '../lib/media';
 import { hand, PAPER, textOn } from '../constants/palette';
@@ -41,18 +41,20 @@ export default function ShareScreen() {
   const { sharedPayloads, resolvedSharedPayloads, isResolving, clearSharedPayloads } =
     useIncomingShare();
 
-  const sections = useLiveQuery(getSections, [], [] as Folder[]);
+  const sections = useScreenQuery(getSections, [], [] as Folder[], ['folders']);
   const [openSection, setOpenSection] = useState<number | null>(null);
-  const folders = useLiveQuery(
+  const folders = useScreenQuery(
     (d) => (openSection ? getChildren(d, openSection) : Promise.resolve([])),
     [openSection],
-    [] as FolderWithCount[]
+    [] as FolderWithCount[],
+    ['folders', 'pages']
   );
   const [folder, setFolder] = useState<Folder | null>(null);
-  const pages = useLiveQuery(
+  const pages = useScreenQuery(
     (d) => (folder ? getPages(d, folder.id, null) : Promise.resolve([])),
     [folder?.id],
-    [] as PageRow[]
+    [] as PageRow[],
+    ['pages', 'blocks', 'tags', 'page_tags']
   );
   const [preview, setPreview] = useState<LinkPreview | null>(null);
   const [saving, setSaving] = useState(false);

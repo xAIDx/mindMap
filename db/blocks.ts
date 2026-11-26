@@ -91,3 +91,15 @@ export async function setBlockOrder(db: SQLiteDatabase, ids: number[]) {
     }
   });
 }
+
+// Вернуть удалённый блок (для кнопки «Вернуть»)
+export function restoreBlock(db: SQLiteDatabase, b: Block) {
+  return db.runAsync(
+    'INSERT INTO blocks (id, page_id, type, content, sort) VALUES (?, ?, ?, ?, ?)',
+    b.id,
+    b.page_id,
+    b.type,
+    b.content,
+    b.sort
+  );
+}

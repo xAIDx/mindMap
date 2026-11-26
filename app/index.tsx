@@ -1,17 +1,427 @@
-import { Text, View } from 'react-native';
-import { hand, PAPER } from '../constants/palette';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { Image } from 'expo-image';
+import { ArchiveRestore, Pin, Search, X } from 'lucide-react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { createFolder, getSectionsWithStats, type SectionStats } from '../db/folders';
+import { getRecentPages, pageSummary, type PageWithFolder } from '../db/pages';
+import { getAllTags } from '../db/tags';
+import { getSetting, setSetting } from '../db/settings';
+import { getSearchIndex, runSearch, type SearchIndex } from '../db/search';
+import { useScreenQuery } from '../db/useLiveQuery';
+import { hand, PAPER, PAPER_SHADOW, textOn } from '../constants/palette';
+import { foldersLabel, recordsLabel } from '../lib/plural';
+import { hapticTap, playSound } from '../lib/feedback';
+import { openPageMenu } from '../lib/pageActions';
 import { PaperBackground } from '../components/PaperBackground';
+import { FolderCard } from '../components/FolderCard';
+import { PageCard } from '../components/PageCard';
+import { PressableScale } from '../components/PressableScale';
+import { NameDialog } from '../components/NameDialog';
 
-// Стартовый экран: подсказка, пока раздел не выбран
+// Главный экран: поиск, недавние записи, разделы
 export default function Home() {
+  const db = useSQLiteContext();
+  const [query, setQuery] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [newSection, setNewSection] = useState(false);
+  const searching = debounced.trim().length > 0;
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(query), 180);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const sections = useScreenQuery(getSectionsWithStats, [], [] as SectionStats[], ['folders', 'pages']);
+  const recent = useScreenQuery((d) => getRecentPages(d, 10), [], [] as PageWithFolder[], [
+    'pages',
+    'blocks',
+    'folders',
+    'tags',
+    'page_tags',
+  ]);
+  // индекс для поиска грузим, только когда начали искать
+  const index = useScreenQuery(
+    (d) => (query ? getSearchIndex(d) : Promise.resolve(null)),
+    [query ? 'on' : 'off'],
+    null as SearchIndex | null,
+    ['pages', 'blocks', 'folders', 'tags', 'page_tags']
+  );
+  const tags = useScreenQuery(getAllTags, [], [] as { name: string; count: number }[], ['tags', 'page_tags', 'pages']);
+
+  // Напоминание о копии: если копии не было больше недели (и уже есть что терять)
+  const reminder = useScreenQuery(
+    async (d) => {
+      const [last, snooze] = await Promise.all([getSetting(d, 'last_backup'), getSetting(d, 'backup_snooze')]);
+      return { last: Number(last ?? 0), snooze: Number(snooze ?? 0) };
+    },
+    [],
+    { last: 0, snooze: 0 },
+    ['settings']
+  );
+  const totalPages = sections.reduce((n, s) => n + s.pages_count, 0);
+  const [now] = useState(() => Date.now());
+  const WEEK = 7 * 86400 * 1000;
+  const showReminder = totalPages >= 5 && now - reminder.last > WEEK && now > reminder.snooze;
+  const snoozeReminder = () => {
+    hapticTap();
+    setSetting(db, 'backup_snooze', String(Date.now() + 3 * 86400 * 1000));
+  };
+
+  const results = useMemo(
+    () => (index && searching ? runSearch(index, debounced) : null),
+    [index, debounced, searching]
+  );
+
+  const openSection = (id: number) => {
+    playSound('rustle');
+    hapticTap();
+    router.push({ pathname: '/section/[id]', params: { id: String(id) } });
+  };
+  const openFolder = (id: number) => {
+    playSound('flip');
+    hapticTap();
+    router.push({ pathname: '/folder/[id]', params: { id: String(id) } });
+  };
+  const openPage = (id: number) => {
+    playSound('flip');
+    hapticTap();
+    router.push({ pathname: '/page/[id]', params: { id: String(id) } });
+  };
+  const pageMenu = (p: PageWithFolder) => openPageMenu(db, p);
+
+
   return (
     <PaperBackground dots>
-      <View className="flex-1 items-center justify-center p-8">
-        <Text style={{ color: PAPER.ink, ...hand(44) }}>Мои полки</Text>
-        <Text className="mt-2 text-center text-base" style={{ color: PAPER.inkSoft }}>
-          Нажми ☰ слева сверху, чтобы выбрать раздел или создать новый.
-        </Text>
-      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+        {/* Поиск */}
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginTop: 4,
+            marginBottom: 12,
+            height: 48,
+            borderRadius: 24,
+            flexDirection: 'row',
+            alignItems: 'center',
+            paddingHorizontal: 14,
+            backgroundColor: PAPER.card,
+            borderWidth: 1,
+            borderColor: PAPER.line,
+            ...PAPER_SHADOW,
+          }}>
+          <Search size={20} color={PAPER.inkSoft} strokeWidth={2} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Найти запись, папку или метку"
+            placeholderTextColor={PAPER.inkSoft}
+            returnKeyType="search"
+            style={{ flex: 1, marginLeft: 10, color: PAPER.ink, fontSize: 16, paddingVertical: 0 }}
+          />
+          {query ? (
+            <Pressable hitSlop={10} onPress={() => setQuery('')}>
+              <X size={20} color={PAPER.inkSoft} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {searching ? (
+          <SearchResults
+            results={results}
+            onSection={openSection}
+            onFolder={openFolder}
+            onPage={openPage}
+            onPageMenu={pageMenu}
+          />
+        ) : (
+          <>
+            {showReminder ? (
+              <Animated.View
+                entering={FadeIn.duration(250)}
+                style={{
+                  marginHorizontal: 16,
+                  marginBottom: 14,
+                  padding: 14,
+                  borderRadius: 16,
+                  backgroundColor: '#FAEEDA',
+                  borderWidth: 1,
+                  borderColor: '#FAC775',
+                  flexDirection: 'row',
+                  gap: 12,
+                  alignItems: 'center',
+                }}>
+                <ArchiveRestore size={24} color="#854F0B" />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#633806', ...hand(22, true) }}>
+                    {reminder.last ? 'Давно не сохранял копию' : 'Сохрани первую копию'}
+                  </Text>
+                  <Text style={{ color: '#854F0B', fontSize: 13 }}>Чтобы записи не пропали вместе с телефоном.</Text>
+                  <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                    <Pressable hitSlop={8} onPress={() => router.push('/backup')}>
+                      <Text style={{ color: '#633806', fontWeight: '600' }}>Сохранить</Text>
+                    </Pressable>
+                    <Pressable hitSlop={8} onPress={snoozeReminder}>
+                      <Text style={{ color: '#854F0B' }}>Позже</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </Animated.View>
+            ) : null}
+
+            {/* Недавние */}
+            {recent.length > 0 ? (
+              <>
+                <Text style={{ marginHorizontal: 20, color: PAPER.ink, ...hand(28) }}>Недавние</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 12 }}>
+                  {recent.map((p, i) => (
+                    <Animated.View key={p.id} entering={FadeIn.delay(i * 30).duration(200)}>
+                      <RecentCard page={p} onPress={() => openPage(p.id)} onLongPress={() => pageMenu(p)} />
+                    </Animated.View>
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
+
+            {/* Разделы */}
+            <Text style={{ marginHorizontal: 20, marginTop: 4, color: PAPER.ink, ...hand(28) }}>Разделы</Text>
+            {sections.length === 0 ? (
+              <View style={{ marginHorizontal: 20, marginTop: 8, marginBottom: 12 }}>
+                <Text style={{ color: PAPER.inkSoft, fontSize: 15, lineHeight: 21 }}>
+                  Раздел — это большая полка: «Лайнапы Совы», «JS-анимации», «Из TikTok». Внутри раздела —
+                  папки, в папках — записи.
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ paddingHorizontal: 16, paddingTop: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {sections.map((s, i) => (
+                <Animated.View
+                  key={s.id}
+                  entering={FadeInDown.delay(i * 40).duration(220)}
+                  style={{ width: '47.5%' }}>
+                  <FolderCard
+                    name={s.name}
+                    color={s.color}
+                    subtitle={`${foldersLabel(s.folders_count)} · ${recordsLabel(s.pages_count)}`}
+                    onPress={() => openSection(s.id)}
+                  />
+                </Animated.View>
+              ))}
+              <PressableScale
+                onPress={() => setNewSection(true)}
+                style={{
+                  width: '47.5%',
+                  height: 100,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderStyle: 'dashed',
+                  borderColor: PAPER.inkSoft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                <Text style={{ color: PAPER.inkSoft, ...hand(22, true) }}>+ Новый раздел</Text>
+              </PressableScale>
+            </View>
+
+            {/* Метки */}
+            {tags.length ? (
+              <>
+                <Text style={{ marginHorizontal: 20, marginTop: 18, color: PAPER.ink, ...hand(28) }}>Метки</Text>
+                <View style={{ paddingHorizontal: 16, paddingTop: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {tags.map((t) => (
+                    <PressableScale
+                      key={t.name}
+                      onPress={() => {
+                        hapticTap();
+                        router.push({ pathname: '/tag/[name]', params: { name: t.name } });
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        borderRadius: 14,
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        backgroundColor: PAPER.card,
+                        borderWidth: 1,
+                        borderColor: PAPER.line,
+                      }}>
+                      <Text style={{ color: PAPER.ink, fontSize: 14 }}>#{t.name}</Text>
+                      <Text style={{ color: PAPER.inkSoft, fontSize: 12 }}>{t.count}</Text>
+                    </PressableScale>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+
+      <NameDialog
+        visible={newSection}
+        title="Новый раздел"
+        placeholder="Название раздела"
+        onCancel={() => setNewSection(false)}
+        onSave={async (name, color) => {
+          const id = await createFolder(db, name, null, color);
+          playSound('pencil');
+          setNewSection(false);
+          openSection(id);
+        }}
+      />
     </PaperBackground>
+  );
+}
+
+// Маленькая карточка недавней записи: листок с полоской скотча
+function RecentCard({
+  page,
+  onPress,
+  onLongPress,
+}: {
+  page: PageWithFolder;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const { preview, thumb } = pageSummary(page);
+  return (
+    <PressableScale
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
+      scaleTo={0.96}
+      style={{
+        width: 168,
+        height: 132,
+        borderRadius: 14,
+        padding: 12,
+        paddingTop: 14,
+        backgroundColor: PAPER.card,
+        ...PAPER_SHADOW,
+      }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: -6,
+          left: 16,
+          width: 44,
+          height: 14,
+          borderRadius: 2,
+          backgroundColor: page.folder_color,
+          opacity: 0.85,
+          transform: [{ rotate: '-5deg' }],
+        }}
+      />
+      {thumb ? (
+        <Image
+          source={{ uri: thumb }}
+          contentFit="cover"
+          style={{
+            position: 'absolute',
+            right: 10,
+            top: 10,
+            width: 40,
+            height: 40,
+            borderRadius: 4,
+            borderWidth: 2,
+            borderColor: '#fff',
+            transform: [{ rotate: '4deg' }],
+          }}
+        />
+      ) : null}
+      <Text style={{ color: PAPER.ink, ...hand(21, true), paddingRight: thumb ? 44 : 4 }} numberOfLines={2}>
+        {page.pinned ? <Pin size={14} color={PAPER.ink} fill={page.folder_color} /> : null}
+        {page.pinned ? ' ' : ''}
+        {page.title || 'Без названия'}
+      </Text>
+      {preview ? (
+        <Text style={{ color: PAPER.inkSoft, fontSize: 12, lineHeight: 16 }} numberOfLines={2}>
+          {preview}
+        </Text>
+      ) : null}
+      <Text
+        style={{ position: 'absolute', left: 12, bottom: 10, color: PAPER.inkSoft, fontSize: 11 }}
+        numberOfLines={1}>
+        {page.folder_name}
+      </Text>
+    </PressableScale>
+  );
+}
+
+function SearchResults({
+  results,
+  onSection,
+  onFolder,
+  onPage,
+  onPageMenu,
+}: {
+  results: ReturnType<typeof runSearch> | null;
+  onSection: (id: number) => void;
+  onFolder: (id: number) => void;
+  onPage: (id: number) => void;
+  onPageMenu: (p: PageWithFolder) => void;
+}) {
+  if (!results) {
+    return <Text style={{ textAlign: 'center', color: PAPER.inkSoft, marginTop: 20 }}>Ищу…</Text>;
+  }
+  const empty = !results.pages.length && !results.folders.length && !results.sections.length;
+  if (empty) {
+    return (
+      <Text style={{ textAlign: 'center', color: PAPER.inkSoft, marginTop: 30, ...hand(24, true) }}>
+        Ничего не нашлось
+      </Text>
+    );
+  }
+  const chips = [
+    ...results.sections.map((s) => ({
+      key: `s${s.id}`,
+      name: s.name,
+      sub: 'раздел',
+      color: s.color,
+      go: () => onSection(s.id),
+    })),
+    ...results.folders.map((f) => ({
+      key: `f${f.id}`,
+      name: f.name,
+      sub: f.section_name,
+      color: f.color,
+      go: () => onFolder(f.id),
+    })),
+  ];
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 14 }}>
+      {chips.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {chips.map((c) => (
+            <PressableScale
+              key={c.key}
+              onPress={c.go}
+              style={{ borderRadius: 14, paddingHorizontal: 14, paddingVertical: 6, backgroundColor: c.color }}>
+              <Text style={{ color: textOn(c.color), ...hand(20, true) }}>{c.name}</Text>
+              <Text style={{ color: textOn(c.color), fontSize: 11, opacity: 0.8, marginTop: -4 }}>{c.sub}</Text>
+            </PressableScale>
+          ))}
+        </View>
+      ) : null}
+      {results.pages.length ? (
+        <Text style={{ color: PAPER.inkSoft, fontSize: 13 }}>{recordsLabel(results.pages.length)}</Text>
+      ) : null}
+      {results.pages.map((p, i) => (
+        <PageCard
+          key={p.id}
+          page={p}
+          index={i}
+          color={p.folder_color}
+          folderName={p.folder_name}
+          onPress={() => onPage(p.id)}
+          onLongPress={() => onPageMenu(p)}
+        />
+      ))}
+    </View>
   );
 }

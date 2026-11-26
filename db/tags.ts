@@ -18,7 +18,7 @@ export async function getFolderTags(db: SQLiteDatabase, folderId: number) {
     `SELECT DISTINCT t.name FROM tags t
      JOIN page_tags pt ON pt.tag_id = t.id
      JOIN pages p ON p.id = pt.page_id
-     WHERE p.folder_id = ?
+     WHERE p.folder_id = ? AND p.deleted_at IS NULL
      ORDER BY t.name`,
     folderId
   );
@@ -45,4 +45,16 @@ export async function addTagToPage(db: SQLiteDatabase, pageId: number, raw: stri
 
 export function removeTagFromPage(db: SQLiteDatabase, pageId: number, tagId: number) {
   return db.runAsync('DELETE FROM page_tags WHERE page_id = ? AND tag_id = ?', pageId, tagId);
+}
+
+// Все метки, которые где-то используются, и сколько у каждой записей
+export function getAllTags(db: SQLiteDatabase) {
+  return db.getAllAsync<{ name: string; count: number }>(
+    `SELECT t.name, COUNT(*) AS count FROM tags t
+     JOIN page_tags pt ON pt.tag_id = t.id
+     JOIN pages p ON p.id = pt.page_id
+     WHERE p.deleted_at IS NULL
+     GROUP BY t.id
+     ORDER BY count DESC, t.name`
+  );
 }

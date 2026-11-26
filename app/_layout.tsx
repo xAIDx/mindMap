@@ -10,6 +10,8 @@ import { getSetting } from '../db/settings';
 import { setFeedbackEnabled } from '../lib/feedback';
 import { SideDrawer } from '../components/SideDrawer';
 import { MenuHost } from '../components/MenuHost';
+import { ToastHost } from '../components/ToastHost';
+import { purgeTrash, TRASH_DAYS } from '../db/pages';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
 import { FONT, PAPER } from '../constants/palette';
 
@@ -19,6 +21,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 async function init(db: SQLiteDatabase) {
   await migrate(db);
   setFeedbackEnabled((await getSetting(db, 'sound')) !== 'off');
+  // записи, пролежавшие в корзине дольше 30 дней, удаляем насовсем
+  purgeTrash(db, TRASH_DAYS).catch(console.warn);
 }
 
 export default function RootLayout() {
@@ -67,8 +71,12 @@ export default function RootLayout() {
           <Stack.Screen name="folder/[id]" options={{ title: '' }} />
           <Stack.Screen name="page/[id]" options={{ title: '' }} />
           <Stack.Screen name="share" options={{ title: 'Куда сохранить?', headerRight: () => null }} />
+          <Stack.Screen name="trash" options={{ title: 'Корзина' }} />
+          <Stack.Screen name="tag/[name]" options={{ title: '' }} />
+          <Stack.Screen name="backup" options={{ title: 'Резервная копия' }} />
         </Stack>
         <SideDrawer />
+        <ToastHost />
         <MenuHost />
       </SQLiteProvider>
     </GestureHandlerRootView>

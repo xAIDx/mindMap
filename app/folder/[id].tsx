@@ -3,15 +3,17 @@ import { FlatList, Pressable, ScrollView, Text } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Folder, getFolder } from '../../db/folders';
-import { createPage, deletePage, getPages, PageRow } from '../../db/pages';
+import { createPage, getPages, movePage, PageRow } from '../../db/pages';
 import { getFolderTags } from '../../db/tags';
-import { useLiveQuery } from '../../db/useLiveQuery';
+import { useScreenQuery } from '../../db/useLiveQuery';
 import { PAPER, PAPER_SHADOW } from '../../constants/palette';
 import { PaperBackground } from '../../components/PaperBackground';
 import { PageCard } from '../../components/PageCard';
 import { PressableScale } from '../../components/PressableScale';
 import { hapticTap, playSound } from '../../lib/feedback';
-import { confirmAction, showMenu } from '../../lib/menu';
+import { openPageMenu } from '../../lib/pageActions';
+import { showToast } from '../../lib/toast';
+import { FolderPicker } from '../../components/FolderPicker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 
@@ -22,10 +24,20 @@ export default function FolderScreen() {
   const db = useSQLiteContext();
   const navigation = useNavigation();
   const [tag, setTag] = useState<string | null>(null);
+  const [moving, setMoving] = useState<PageRow | null>(null);
 
-  const folder = useLiveQuery((d) => getFolder(d, folderId), [folderId], null as Folder | null);
-  const pages = useLiveQuery((d) => getPages(d, folderId, tag), [folderId, tag], [] as PageRow[]);
-  const tags = useLiveQuery((d) => getFolderTags(d, folderId), [folderId], [] as string[]);
+  const folder = useScreenQuery((d) => getFolder(d, folderId), [folderId], null as Folder | null, ['folders']);
+  const pages = useScreenQuery((d) => getPages(d, folderId, tag), [folderId, tag], [] as PageRow[], [
+    'pages',
+    'blocks',
+    'tags',
+    'page_tags',
+  ]);
+  const tags = useScreenQuery((d) => getFolderTags(d, folderId), [folderId], [] as string[], [
+    'tags',
+    'page_tags',
+    'pages',
+  ]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -42,23 +54,8 @@ export default function FolderScreen() {
     });
   };
 
-  const pageMenu = (p: PageRow) => {
-    hapticTap();
-    showMenu({
-      title: p.title || 'Без названия',
-      actions: [
-        {
-          label: 'Удалить',
-          destructive: true,
-          onPress: () =>
-            confirmAction('Удалить запись?', 'Это нельзя отменить.', () => {
-              playSound('rustle');
-              deletePage(db, p.id);
-            }),
-        },
-      ],
-    });
-  };
+  const pageMenu = (p: PageRow) => openPageMenu(db, p, { onMove: () => setMoving(p) });
+
 
   return (
     <PaperBackground>
@@ -76,6 +73,11 @@ export default function FolderScreen() {
                 onPress={() => {
                   hapticTap();
                   setTag(t);
+                }}
+                onLongPress={() => {
+                  if (!t) return;
+                  hapticTap();
+                  router.push({ pathname: '/tag/[name]', params: { name: t } });
                 }}
                 className="rounded-full px-3 py-1"
                 style={{
@@ -132,6 +134,24 @@ export default function FolderScreen() {
         }}>
         <Text style={{ color: PAPER.bg, fontSize: 30, lineHeight: 34 }}>+</Text>
       </PressableScale>
+      <FolderPicker
+        visible={moving !== null}
+        title="Куда переместить?"
+        currentFolderId={folderId}
+        onClose={() => setMoving(null)}
+        onPick={async (f) => {
+          const p = moving;
+          setMoving(null);
+          if (!p) return;
+          playSound('flip');
+          await movePage(db, p.id, f.id);
+          showToast({
+            message: `Перенёс в «${f.name}»`,
+            actionLabel: 'Вернуть',
+            onAction: () => movePage(db, p.id, folderId),
+          });
+        }}
+      />
     </PaperBackground>
   );
 }

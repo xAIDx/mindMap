@@ -17,11 +17,18 @@ JS-анимации, ссылки из TikTok, фото, видео, замет�
 
 ## Структура
 - `app/_layout.tsx` — Stack, шрифты, SQLiteProvider (`enableChangeListener: true`), `SideDrawer`, `MenuHost`.
-- `app/index.tsx` → `app/section/[id].tsx` (папки раздела) → `app/folder/[id].tsx` (записи) → `app/page/[id].tsx` (страница из блоков).
+- `app/index.tsx` — главный экран: поиск, недавние записи, разделы.
+  Дальше `app/section/[id].tsx` (папки раздела) → `app/folder/[id].tsx` (записи) → `app/page/[id].tsx` (страница из блоков).
+- `app/trash.tsx` — корзина (записи удаляются мягко: `pages.deleted_at`, насовсем через 30 дней).
+- `app/backup.tsx` + `lib/backup.ts` — резервная копия в .zip (база через `serializeAsync` + папка media, fflate),
+  восстановление через ATTACH и перенос таблиц.
 - `app/share.tsx` + `app/+native-intent.ts` — экран «Куда сохранить?» после «Поделиться» из других приложений.
 - `db/` — схема и запросы. Разделы и папки — одна таблица `folders` (у раздела `parent_id = NULL`).
   `pages` — записи, `blocks` — блоки записи (`type` + JSON в `content`), `tags`/`page_tags`, `settings`.
-- `db/useLiveQuery.ts` — хук: грузит данные и сам перезагружает при изменении базы; при смене параметров не показывает старые данные.
+- `db/useLiveQuery.ts` — `useScreenQuery` (для экранов: слушает только указанные таблицы, на скрытых экранах
+  не обновляется) и `useLiveQuery` (для панели/модалок). Всегда передавать список таблиц.
+- `db/search.ts` — поиск в JS (SQLite LIKE не понимает регистр кириллицы), все слова запроса должны совпасть.
+- Миграции схемы — в `db/schema.ts` через `PRAGMA user_version`. Все запросы к записям фильтруют `deleted_at IS NULL`.
 - `components/` — `SideDrawer` (своя боковая панель на Reanimated), `SectionsDrawer` (её содержимое),
   `FolderShape` (SVG-контур папки с «ушком»), `FolderCard`, `PageCard`, `BlockView` (все типы блоков),
   `SortableBlocks` (перетаскивание блоков долгим нажатием), `AddBlockMenu` (кнопка «+» и меню блоков),
@@ -39,6 +46,8 @@ JS-анимации, ссылки из TikTok, фото, видео, замет�
 - **Рукописный шрифт только через `hand(size, medium?)`** — у Caveat длинные хвосты букв, без увеличенной
   высоты строки Android их обрезает.
 - Вместо `Alert.alert` — `showMenu` / `confirmAction` из `lib/menu.ts` (бумажный стиль).
+- Удаление записей и блоков — с кнопкой «Вернуть» через `showToast` из `lib/toast.ts`, а не с подтверждением.
+- Файлы фото/видео удалять вместе с блоками/записями/папками (`removeMediaOfBlocks`), иначе копятся мусорные файлы.
 - Shared values Reanimated менять через `.set(...)`, а не `.value =` (иначе ругается линтер React Compiler).
 - Новые нативные пакеты требуют пересборки dev-клиента через EAS; JS-пакеты — нет.
 - Перед сдачей: `npx tsc --noEmit` и `npx eslint app components lib db hooks constants` — должны быть чистыми.

@@ -21,6 +21,12 @@ export function hand(size: number, medium = false) {
     fontFamily: medium ? FONT.handMedium : FONT.hand,
     fontSize: size,
     lineHeight: Math.round(size * 1.45),
+    // запас снизу под хвостики букв — Android обрезает всё, что вылезает за рамку текста
+    paddingTop: Math.round(size * 0.05),
+    paddingBottom: Math.round(size * 0.18),
+    // буквы Caveat наклонены и вылезают вправо за свою ширину — Android их срезает
+    paddingLeft: Math.round(size * 0.06),
+    paddingRight: Math.round(size * 0.2),
   } as const;
 }
 

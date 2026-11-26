@@ -15,7 +15,9 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#F6F1E6",
+          "imageWidth": 240,
+          "resizeMode": "contain"
         }
       ],
       "expo-router",
@@ -64,6 +66,7 @@
         "projectId": "b5fdda3f-bf8f-492e-972e-8f32ce1df2db"
       }
     },
-    "owner": "xaidx"
+    "owner": "xaidx",
+    "backgroundColor": "#F6F1E6"
   }
 }
