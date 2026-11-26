@@ -18,8 +18,24 @@ function hostOf(url: string) {
 }
 
 // Превью через oEmbed: TikTok и YouTube отдают название, автора и обложку
+// Короткие ссылки TikTok (vt./vm.tiktok.com) превью не отдают — сначала узнаём полную ссылку
+async function expandShortLink(url: string) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    return res.url || url;
+  } catch {
+    return url;
+  }
+}
+
 export async function fetchLinkPreview(raw: string): Promise<LinkPreview> {
-  const url = raw.trim();
+  let url = raw.trim();
+  if (/^https?:\/\/(vt|vm)\.tiktok\.com\//i.test(url)) {
+    url = (await expandShortLink(url)).split('?')[0];
+  }
   const site = hostOf(url);
   const base: LinkPreview = { url, site };
 

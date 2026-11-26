@@ -5,7 +5,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useIncomingShare } from 'expo-sharing';
 import { Image } from 'expo-image';
 import { Folder, FolderWithCount, getChildren, getSections } from '../db/folders';
-import { createPage } from '../db/pages';
+import { createPage, getPages, PageRow, touchPage } from '../db/pages';
 import { addBlock } from '../db/blocks';
 import { useLiveQuery } from '../db/useLiveQuery';
 import { extractUrl, fetchLinkPreview, LinkPreview } from '../lib/linkPreview';
@@ -28,7 +28,11 @@ function getSize(uri: string) {
   );
 }
 
-// Экран «Куда сохранить?» — открывается после «Поделиться» из другого приложения
+function formatDate(sec: number) {
+  return new Date(sec * 1000).toLocaleDateString('ru-RU');
+}
+
+// Экран «Куда сохранить?»: шаг 1 — папка, шаг 2 — новая запись или существующая
 export default function ShareScreen() {
   const db = useSQLiteContext();
   const navigation = useNavigation();
@@ -42,12 +46,18 @@ export default function ShareScreen() {
     [openSection],
     [] as FolderWithCount[]
   );
+  const [folder, setFolder] = useState<Folder | null>(null);
+  const pages = useLiveQuery(
+    (d) => (folder ? getPages(d, folder.id, null) : Promise.resolve([])),
+    [folder?.id],
+    [] as PageRow[]
+  );
   const [preview, setPreview] = useState<LinkPreview | null>(null);
   const [saving, setSaving] = useState(false);
 
   useLayoutEffect(() => {
-    navigation.setOptions({ title: 'Куда сохранить?' });
-  }, [navigation]);
+    navigation.setOptions({ title: folder ? folder.name : 'Куда сохранить?' });
+  }, [navigation, folder]);
 
   // Разбираем, что именно прислали
   const incoming: Incoming = useMemo(() => {
@@ -74,76 +84,135 @@ export default function ShareScreen() {
     router.replace('/');
   };
 
-  const saveTo = async (folder: Folder) => {
-    if (!incoming || saving) return;
+  // pageId = null → создать новую запись, иначе дописать блок в существующую
+  const save = async (pageId: number | null) => {
+    if (!incoming || !folder || saving) return;
     setSaving(true);
     try {
-      let title = 'Из «Поделиться»';
+      const target = async (title: string) =>
+        pageId ?? (await createPage(db, folder.id, title));
+
+      let id: number;
       if (incoming.kind === 'link') {
         const p = preview ?? (await fetchLinkPreview(incoming.url));
-        title = p.title?.slice(0, 80) || p.site || title;
-        const pageId = await createPage(db, folder.id, title);
-        await addBlock(db, pageId, 'link', p);
-        return done(pageId);
+        id = await target(p.title?.slice(0, 80) || p.site || 'Ссылка');
+        await addBlock(db, id, 'link', p);
+      } else if (incoming.kind === 'text') {
+        id = await target(incoming.text.slice(0, 40));
+        await addBlock(db, id, 'text', { text: incoming.text });
+      } else {
+        let uri = incoming.uri;
+        try {
+          uri = saveToApp(incoming.uri);
+        } catch {
+          // если скопировать не вышло, храним исходный путь
+        }
+        const size = incoming.kind === 'image' ? await getSize(uri) : { width: 16, height: 9 };
+        id = await target(incoming.kind === 'image' ? 'Фото' : 'Видео');
+        await addBlock(db, id, incoming.kind, { uri, ...size });
       }
-      if (incoming.kind === 'text') {
-        const pageId = await createPage(db, folder.id, incoming.text.slice(0, 40));
-        await addBlock(db, pageId, 'text', { text: incoming.text });
-        return done(pageId);
-      }
-      let uri = incoming.uri;
-      try {
-        uri = saveToApp(incoming.uri);
-      } catch {
-        // если скопировать не вышло, храним исходный путь
-      }
-      const size = incoming.kind === 'image' ? await getSize(uri) : { width: 16, height: 9 };
-      const pageId = await createPage(db, folder.id, incoming.kind === 'image' ? 'Фото' : 'Видео');
-      await addBlock(db, pageId, incoming.kind, { uri, ...size });
-      return done(pageId);
+      await touchPage(db, id);
+      clearSharedPayloads();
+      router.replace({ pathname: '/page/[id]', params: { id: String(id) } });
     } finally {
       setSaving(false);
     }
   };
 
-  const done = (pageId: number) => {
-    clearSharedPayloads();
-    router.replace({ pathname: '/page/[id]', params: { id: String(pageId) } });
-  };
+  const previewCard = (
+    <View
+      className="mb-5 flex-row overflow-hidden rounded-xl"
+      style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+      {incoming?.kind === 'link' && preview?.thumb ? (
+        <Image source={{ uri: preview.thumb }} style={{ width: 72, height: 96 }} contentFit="cover" />
+      ) : null}
+      {incoming?.kind === 'image' ? (
+        <Image source={{ uri: incoming.uri }} style={{ width: 96, height: 96 }} contentFit="cover" />
+      ) : null}
+      <View className="flex-1 justify-center p-3">
+        <Text className="text-sm" style={{ color: PAPER.ink }} numberOfLines={3}>
+          {!incoming
+            ? isResolving
+              ? 'Загружаю…'
+              : 'Ничего не прислали'
+            : incoming.kind === 'link'
+              ? preview?.title || incoming.url
+              : incoming.kind === 'text'
+                ? incoming.text
+                : incoming.kind === 'image'
+                  ? 'Фото'
+                  : 'Видео'}
+        </Text>
+        {incoming?.kind === 'link' ? (
+          <Text className="mt-1 text-xs" style={{ color: PAPER.inkSoft }} numberOfLines={1}>
+            {[preview?.author, preview?.site].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
 
+  // Шаг 2: выбрана папка — новая запись или одна из существующих
+  if (folder) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        {previewCard}
+
+        <Pressable
+          disabled={saving || !incoming}
+          onPress={() => save(null)}
+          className="mb-4 h-12 items-center justify-center rounded-xl active:opacity-80"
+          style={{ backgroundColor: PAPER.ink }}>
+          <Text style={{ color: PAPER.bg }}>+ Новая запись</Text>
+        </Pressable>
+
+        {pages.length > 0 ? (
+          <Text className="mb-2 text-base" style={{ color: PAPER.ink }}>
+            Или добавить в существующую:
+          </Text>
+        ) : null}
+
+        <View className="gap-2">
+          {pages.map((p) => (
+            <Pressable
+              key={p.id}
+              disabled={saving || !incoming}
+              onPress={() => save(p.id)}
+              className="rounded-xl p-3 active:opacity-70"
+              style={{
+                backgroundColor: PAPER.card,
+                borderWidth: 1,
+                borderColor: PAPER.line,
+                borderLeftWidth: 6,
+                borderLeftColor: folder.color,
+              }}>
+              <Text style={{ color: PAPER.ink }} numberOfLines={1}>
+                {p.title || 'Без названия'}
+              </Text>
+              <Text className="mt-0.5 text-xs" style={{ color: PAPER.inkSoft }}>
+                {p.tags ? p.tags.split(',').map((t) => `#${t}`).join(' ') + ' · ' : ''}
+                {formatDate(p.updated_at)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View className="mt-6 flex-row justify-center gap-6">
+          <Pressable onPress={() => setFolder(null)} className="px-4 py-2">
+            <Text style={{ color: PAPER.inkSoft }}>← Другая папка</Text>
+          </Pressable>
+          <Pressable onPress={close} className="px-4 py-2">
+            <Text style={{ color: PAPER.inkSoft }}>{saving ? 'Сохраняю…' : 'Отмена'}</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // Шаг 1: выбор раздела и папки
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      {/* Что сохраняем */}
-      <View
-        className="mb-5 flex-row overflow-hidden rounded-xl"
-        style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
-        {incoming?.kind === 'link' && preview?.thumb ? (
-          <Image source={{ uri: preview.thumb }} style={{ width: 72, height: 96 }} contentFit="cover" />
-        ) : null}
-        {incoming?.kind === 'image' ? (
-          <Image source={{ uri: incoming.uri }} style={{ width: 96, height: 96 }} contentFit="cover" />
-        ) : null}
-        <View className="flex-1 justify-center p-3">
-          <Text className="text-sm" style={{ color: PAPER.ink }} numberOfLines={3}>
-            {!incoming
-              ? isResolving
-                ? 'Загружаю…'
-                : 'Ничего не прислали'
-              : incoming.kind === 'link'
-                ? preview?.title || incoming.url
-                : incoming.kind === 'text'
-                  ? incoming.text
-                  : incoming.kind === 'image'
-                    ? 'Фото'
-                    : 'Видео'}
-          </Text>
-          {incoming?.kind === 'link' ? (
-            <Text className="mt-1 text-xs" style={{ color: PAPER.inkSoft }} numberOfLines={1}>
-              {[preview?.author, preview?.site].filter(Boolean).join(' · ')}
-            </Text>
-          ) : null}
-        </View>
-      </View>
+      {previewCard}
 
       <Text className="mb-2 text-base" style={{ color: PAPER.ink }}>
         Выбери папку:
@@ -177,12 +246,16 @@ export default function ShareScreen() {
               {folders.map((f) => (
                 <Pressable
                   key={f.id}
-                  disabled={saving || !incoming}
-                  onPress={() => saveTo(f)}
+                  onPress={() => setFolder(f)}
                   className="h-10 flex-row items-center rounded-lg px-3 active:opacity-70"
                   style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
                   <View className="mr-2 h-3 w-3 rounded-full" style={{ backgroundColor: f.color }} />
-                  <Text style={{ color: PAPER.ink }}>{f.name}</Text>
+                  <Text className="flex-1" style={{ color: PAPER.ink }}>
+                    {f.name}
+                  </Text>
+                  <Text className="text-xs" style={{ color: PAPER.inkSoft }}>
+                    {f.pages_count} ›
+                  </Text>
                 </Pressable>
               ))}
             </View>
@@ -191,7 +264,7 @@ export default function ShareScreen() {
       ))}
 
       <Pressable onPress={close} className="mt-6 self-center px-4 py-2">
-        <Text style={{ color: PAPER.inkSoft }}>{saving ? 'Сохраняю…' : 'Отмена'}</Text>
+        <Text style={{ color: PAPER.inkSoft }}>Отмена</Text>
       </Pressable>
     </ScrollView>
   );

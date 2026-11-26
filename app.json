@@ -52,6 +52,17 @@
         "backgroundColor": "#F6F1E6"
       },
       "package": "com.xaidx.mindmap"
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b5fdda3f-bf8f-492e-972e-8f32ce1df2db"
+      }
+    },
+    "owner": "xaidx"
   }
 }
