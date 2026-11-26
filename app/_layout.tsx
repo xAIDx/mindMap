@@ -65,7 +65,7 @@ export default function RootLayout() {
           }}>
           <Stack.Screen
             name="index"
-            options={{ title: 'Мои полки', headerLeft: () => <HeaderMenuButton />, headerRight: () => null }}
+            options={{ title: 'mindMap', headerLeft: () => <HeaderMenuButton />, headerRight: () => null }}
           />
           <Stack.Screen name="section/[id]" options={{ title: '' }} />
           <Stack.Screen name="folder/[id]" options={{ title: '' }} />

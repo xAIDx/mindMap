@@ -116,7 +116,7 @@ export default function Home() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Найти запись, папку или метку"
+            placeholder="Поиск"
             placeholderTextColor={PAPER.inkSoft}
             returnKeyType="search"
             style={{ flex: 1, marginLeft: 10, color: PAPER.ink, fontSize: 16, paddingVertical: 0 }}
@@ -193,7 +193,7 @@ export default function Home() {
             {sections.length === 0 ? (
               <View style={{ marginHorizontal: 20, marginTop: 8, marginBottom: 12 }}>
                 <Text style={{ color: PAPER.inkSoft, fontSize: 15, lineHeight: 21 }}>
-                  Раздел — это большая полка: «Лайнапы Совы», «JS-анимации», «Из TikTok». Внутри раздела —
+                  Раздел — это большая тема: «Лайнапы Совы», «JS-анимации», «Из TikTok». Внутри раздела —
                   папки, в папках — записи.
                 </Text>
               </View>
