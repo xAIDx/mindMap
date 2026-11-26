@@ -29,11 +29,7 @@
         {
           "android": {
             "enabled": true,
-            "singleShareMimeTypes": [
-              "text/plain",
-              "image/*",
-              "video/*"
-            ],
+            "singleShareMimeTypes": ["text/plain", "image/*", "video/*"],
             "multipleShareMimeTypes": []
           }
         }
@@ -43,9 +39,7 @@
         "expo-build-properties",
         {
           "android": {
-            "buildArchs": [
-              "arm64-v8a"
-            ],
+            "buildArchs": ["arm64-v8a"],
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
           }
@@ -54,9 +48,7 @@
       [
         "react-native-android-widget",
         {
-          "fonts": [
-            "./node_modules/@expo-google-fonts/caveat/700Bold/Caveat_700Bold.ttf"
-          ],
+          "fonts": ["./node_modules/@expo-google-fonts/caveat/700Bold/Caveat_700Bold.ttf"],
           "widgets": [
             {
               "name": "Recent",
@@ -71,14 +63,20 @@
             }
           ]
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "project": "react-native",
+          "organization": "aid-5y"
+        }
       ]
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "assetBundlePatterns": [
-      "**/*"
-    ],
+    "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": true
     },
