@@ -10,7 +10,9 @@ import { addBlock } from '../db/blocks';
 import { useLiveQuery } from '../db/useLiveQuery';
 import { extractUrl, fetchLinkPreview, LinkPreview } from '../lib/linkPreview';
 import { saveToApp } from '../lib/media';
-import { PAPER, textOn } from '../constants/palette';
+import { hand, PAPER, textOn } from '../constants/palette';
+import { PaperBackground } from '../components/PaperBackground';
+import { hapticSoft, playSound } from '../lib/feedback';
 
 type Incoming =
   | { kind: 'link'; url: string }
@@ -112,6 +114,8 @@ export default function ShareScreen() {
         await addBlock(db, id, incoming.kind, { uri, ...size });
       }
       await touchPage(db, id);
+      playSound('flip');
+      hapticSoft();
       clearSharedPayloads();
       router.replace({ pathname: '/page/[id]', params: { id: String(id) } });
     } finally {
@@ -155,6 +159,7 @@ export default function ShareScreen() {
   // Шаг 2: выбрана папка — новая запись или одна из существующих
   if (folder) {
     return (
+      <PaperBackground>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         {previewCard}
 
@@ -167,7 +172,7 @@ export default function ShareScreen() {
         </Pressable>
 
         {pages.length > 0 ? (
-          <Text className="mb-2 text-base" style={{ color: PAPER.ink }}>
+          <Text className="mb-1" style={{ color: PAPER.ink, ...hand(26) }}>
             Или добавить в существующую:
           </Text>
         ) : null}
@@ -206,15 +211,17 @@ export default function ShareScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      </PaperBackground>
     );
   }
 
   // Шаг 1: выбор раздела и папки
   return (
+    <PaperBackground>
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       {previewCard}
 
-      <Text className="mb-2 text-base" style={{ color: PAPER.ink }}>
+      <Text className="mb-1" style={{ color: PAPER.ink, ...hand(26) }}>
         Выбери папку:
       </Text>
 
@@ -267,5 +274,6 @@ export default function ShareScreen() {
         <Text style={{ color: PAPER.inkSoft }}>Отмена</Text>
       </Pressable>
     </ScrollView>
+    </PaperBackground>
   );
 }

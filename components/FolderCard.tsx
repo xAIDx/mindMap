@@ -1,5 +1,7 @@
-import { Pressable, Text, View } from 'react-native';
-import { textOn } from '../constants/palette';
+import { Text, View } from 'react-native';
+import { hand, textOn } from '../constants/palette';
+import { FolderShape } from './FolderShape';
+import { PressableScale } from './PressableScale';
 
 type Props = {
   name: string;
@@ -9,25 +11,23 @@ type Props = {
   onLongPress?: () => void;
 };
 
-// Карточка-папка с «ушком» сверху слева
+// Карточка-папка: одна фигура с «ушком», при нажатии чуть проседает
 export function FolderCard({ name, color, subtitle, onPress, onLongPress }: Props) {
   const text = textOn(color);
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} className="flex-1 pt-3 active:opacity-80">
-      <View
-        className="absolute left-0 top-0 h-4 w-[55%] rounded-t-lg"
-        style={{ backgroundColor: color }}
-      />
-      <View className="h-20 justify-end rounded-b-xl rounded-tr-xl p-3" style={{ backgroundColor: color }}>
-        <Text className="text-base font-medium" style={{ color: text }} numberOfLines={1}>
-          {name}
-        </Text>
-        {subtitle ? (
-          <Text className="text-xs" style={{ color: text, opacity: 0.8 }}>
-            {subtitle}
+    <PressableScale onPress={onPress} onLongPress={onLongPress} delayLongPress={300} scaleTo={0.96} style={{ flex: 1 }}>
+      <FolderShape color={color} tab={12} tabRatio={0.45}>
+        <View style={{ height: 88, justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 10 }}>
+          <Text style={{ color: text, ...hand(25) }} numberOfLines={1}>
+            {name}
           </Text>
-        ) : null}
-      </View>
-    </Pressable>
+          {subtitle ? (
+            <Text className="text-xs" style={{ color: text, opacity: 0.8 }}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+      </FolderShape>
+    </PressableScale>
   );
 }

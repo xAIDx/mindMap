@@ -1,17 +1,24 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFolder, deleteFolder, Folder, getSections, updateFolder } from '../db/folders';
 import { useLiveQuery } from '../db/useLiveQuery';
-import { PAPER, textOn } from '../constants/palette';
+import { setSetting } from '../db/settings';
+import { hand, PAPER, textOn } from '../constants/palette';
+import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
+import { confirmAction, showMenu } from '../lib/menu';
+import { FolderShape } from './FolderShape';
 import { NameDialog } from './NameDialog';
+import { PressableScale } from './PressableScale';
 
-type Props = { navigation: { closeDrawer: () => void } };
+type Props = { onClose: () => void };
 
-// Левая панель: разделы в виде цветных вкладок
-export function SectionsDrawer({ navigation }: Props) {
+export const DRAWER_RADIUS = 28;
+
+// Левая панель: разделы в виде вкладок-папок
+export function SectionsDrawer({ onClose }: Props) {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const sections = useLiveQuery(getSections, [], [] as Folder[]);
@@ -19,61 +26,99 @@ export function SectionsDrawer({ navigation }: Props) {
   const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; folder: Folder } | null>(
     null
   );
+  const [sound, setSound] = useState(isFeedbackEnabled());
 
-  const open = (id: number) => {
-    navigation.closeDrawer();
-    router.navigate({ pathname: '/section/[id]', params: { id: String(id) } });
+  const toggleSound = () => {
+    const next = !sound;
+    setSound(next);
+    setFeedbackEnabled(next);
+    setSetting(db, 'sound', next ? 'on' : 'off');
+    if (next) playSound('tap');
   };
 
-  const showMenu = (s: Folder) => {
-    Alert.alert(s.name, undefined, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: () =>
-          Alert.alert('Удалить раздел?', 'Все папки и записи внутри тоже удалятся.', [
-            { text: 'Отмена', style: 'cancel' },
-            {
-              text: 'Удалить',
-              style: 'destructive',
-              onPress: async () => {
-                await deleteFolder(db, s.id);
-                router.navigate('/');
-              },
-            },
-          ]),
-      },
-      { text: 'Изменить', onPress: () => setDialog({ mode: 'edit', folder: s }) },
-    ]);
+  const open = (id: number) => {
+    playSound('rustle');
+    hapticTap();
+    onClose();
+    // начинаем с чистого листа: возвращаемся к началу и открываем раздел
+    if (router.canDismiss()) router.dismissAll();
+    router.push({ pathname: '/section/[id]', params: { id: String(id) } });
+  };
+
+  const sectionMenu = (s: Folder) => {
+    hapticTap();
+    showMenu({
+      title: s.name,
+      actions: [
+        { label: 'Изменить', onPress: () => setDialog({ mode: 'edit', folder: s }) },
+        {
+          label: 'Удалить',
+          destructive: true,
+          onPress: () =>
+            confirmAction('Удалить раздел?', 'Все папки и записи внутри тоже удалятся.', async () => {
+              playSound('rustle');
+              await deleteFolder(db, s.id);
+              if (router.canDismiss()) router.dismissAll();
+            }),
+        },
+      ],
+    });
   };
 
   return (
-    <View className="flex-1" style={{ backgroundColor: PAPER.panel, paddingTop: insets.top + 16 }}>
-      <Text className="mb-4 ml-5 text-xl tracking-widest" style={{ color: PAPER.ink }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: PAPER.panel,
+        paddingTop: insets.top + 16,
+        borderTopRightRadius: DRAWER_RADIUS,
+        borderBottomRightRadius: DRAWER_RADIUS,
+        overflow: 'hidden',
+      }}>
+      <Text className="mb-2 ml-5" style={{ color: PAPER.ink, ...hand(36) }}>
         Разделы
       </Text>
 
-      <ScrollView contentContainerStyle={{ paddingLeft: 12, paddingBottom: insets.bottom + 24 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 24 }}>
         {sections.map((s) => (
-          <Pressable
+          <PressableScale
             key={s.id}
             onPress={() => open(s.id)}
-            onLongPress={() => showMenu(s)}
-            className="mb-1.5 h-12 justify-center rounded-l-xl px-4 active:opacity-80"
-            style={{ backgroundColor: s.color }}>
-            <Text className="text-right text-base" style={{ color: textOn(s.color) }} numberOfLines={1}>
-              {s.name}
-            </Text>
-          </Pressable>
+            onLongPress={() => sectionMenu(s)}
+            delayLongPress={300}
+            style={{ marginBottom: 12 }}>
+            <FolderShape color={s.color} tab={9} tabRatio={0.6} radius={12}>
+              <View style={{ height: 46, justifyContent: 'center', paddingHorizontal: 16 }}>
+                <Text
+                  style={{
+                    color: textOn(s.color),
+                    ...hand(23, true),
+                    textAlign: 'right',
+                  }}
+                  numberOfLines={1}>
+                  {s.name}
+                </Text>
+              </View>
+            </FolderShape>
+          </PressableScale>
         ))}
 
-        <Pressable
+        <PressableScale
           onPress={() => setDialog({ mode: 'create' })}
-          className="mt-2 h-12 justify-center rounded-l-xl px-4"
-          style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: PAPER.line, borderRightWidth: 0 }}>
-          <Text style={{ color: PAPER.inkSoft }}>+ Новый раздел</Text>
-        </Pressable>
+          style={{
+            marginTop: 6,
+            height: 52,
+            borderRadius: 14,
+            justifyContent: 'center',
+            alignItems: 'center',
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            borderColor: PAPER.inkSoft,
+          }}>
+          <Text style={{ color: PAPER.inkSoft, ...hand(22, true) }}>
+            + Новый раздел
+          </Text>
+        </PressableScale>
 
         {sections.length > 0 ? (
           <Text className="ml-1 mt-3 text-xs" style={{ color: PAPER.inkSoft }}>
@@ -82,9 +127,25 @@ export function SectionsDrawer({ navigation }: Props) {
         ) : null}
       </ScrollView>
 
+      <Pressable
+        onPress={toggleSound}
+        className="mx-5 flex-row items-center justify-between border-t py-3"
+        style={{ borderColor: PAPER.line, marginBottom: insets.bottom + 8 }}>
+        <Text style={{ color: PAPER.inkSoft }}>Звуки и вибрация</Text>
+        <View
+          className="h-6 w-11 justify-center rounded-full px-0.5"
+          style={{ backgroundColor: sound ? PAPER.ink : PAPER.line }}>
+          <View
+            className="h-5 w-5 rounded-full"
+            style={{ backgroundColor: PAPER.bg, alignSelf: sound ? 'flex-end' : 'flex-start' }}
+          />
+        </View>
+      </Pressable>
+
       <NameDialog
         visible={dialog !== null}
         title={dialog?.mode === 'edit' ? 'Изменить раздел' : 'Новый раздел'}
+        placeholder="Название раздела, например «Лайнапы»"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
         onCancel={() => setDialog(null)}
@@ -94,6 +155,7 @@ export function SectionsDrawer({ navigation }: Props) {
             setDialog(null);
           } else {
             const id = await createFolder(db, name, null, color);
+            playSound('pencil');
             setDialog(null);
             open(id);
           }

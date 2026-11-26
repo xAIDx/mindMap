@@ -1,16 +1,19 @@
 import { useLayoutEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, Text } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Folder, getFolder } from '../../db/folders';
 import { createPage, deletePage, getPages, PageRow } from '../../db/pages';
 import { getFolderTags } from '../../db/tags';
 import { useLiveQuery } from '../../db/useLiveQuery';
-import { PAPER } from '../../constants/palette';
+import { PAPER, PAPER_SHADOW } from '../../constants/palette';
+import { PaperBackground } from '../../components/PaperBackground';
+import { PageCard } from '../../components/PageCard';
+import { PressableScale } from '../../components/PressableScale';
+import { hapticTap, playSound } from '../../lib/feedback';
+import { confirmAction, showMenu } from '../../lib/menu';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
-function formatDate(sec: number) {
-  return new Date(sec * 1000).toLocaleDateString('ru-RU');
-}
 
 // Экран папки: список записей (например, лайнапов на карте) + фильтр по меткам
 export default function FolderScreen() {
@@ -27,39 +30,38 @@ export default function FolderScreen() {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: folder?.name ?? '',
-      headerLeft: () => (
-        <Pressable onPress={() => router.back()} className="px-4 py-2">
-          <Text className="text-2xl" style={{ color: PAPER.ink }}>
-            ←
-          </Text>
-        </Pressable>
-      ),
     });
   }, [navigation, folder?.name]);
 
-  const openPage = (pageId: number, isNew = false) =>
-    router.navigate({
+  const openPage = (pageId: number, isNew = false) => {
+    playSound('flip');
+    hapticTap();
+    router.push({
       pathname: '/page/[id]',
       params: { id: String(pageId), ...(isNew ? { isNew: '1' } : {}) },
     });
+  };
 
-  const showMenu = (p: PageRow) => {
-    Alert.alert(p.title || 'Без названия', undefined, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: () =>
-          Alert.alert('Удалить запись?', 'Это нельзя отменить.', [
-            { text: 'Отмена', style: 'cancel' },
-            { text: 'Удалить', style: 'destructive', onPress: () => deletePage(db, p.id) },
-          ]),
-      },
-    ]);
+  const pageMenu = (p: PageRow) => {
+    hapticTap();
+    showMenu({
+      title: p.title || 'Без названия',
+      actions: [
+        {
+          label: 'Удалить',
+          destructive: true,
+          onPress: () =>
+            confirmAction('Удалить запись?', 'Это нельзя отменить.', () => {
+              playSound('rustle');
+              deletePage(db, p.id);
+            }),
+        },
+      ],
+    });
   };
 
   return (
-    <View className="flex-1">
+    <PaperBackground>
       {tags.length > 0 ? (
         <ScrollView
           horizontal
@@ -71,7 +73,10 @@ export default function FolderScreen() {
             return (
               <Pressable
                 key={t ?? '__all'}
-                onPress={() => setTag(t)}
+                onPress={() => {
+                  hapticTap();
+                  setTag(t);
+                }}
                 className="rounded-full px-3 py-1"
                 style={{
                   backgroundColor: active ? PAPER.ink : 'transparent',
@@ -90,49 +95,43 @@ export default function FolderScreen() {
       <FlatList
         data={pages}
         keyExtractor={(p) => String(p.id)}
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 100 }}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => openPage(item.id)}
-            onLongPress={() => showMenu(item)}
-            className="rounded-xl p-3 active:opacity-80"
-            style={{
-              backgroundColor: PAPER.card,
-              borderWidth: 1,
-              borderColor: PAPER.line,
-              borderLeftWidth: 6,
-              borderLeftColor: folder?.color ?? PAPER.line,
-            }}>
-            <Text className="text-base font-medium" style={{ color: PAPER.ink }} numberOfLines={1}>
-              {item.title || 'Без названия'}
-            </Text>
-            <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
-              {item.tags?.split(',').map((t) => (
-                <Text key={t} className="text-xs" style={{ color: PAPER.inkSoft }}>
-                  #{t}
-                </Text>
-              ))}
-              <Text className="ml-auto text-xs" style={{ color: PAPER.line }}>
-                {formatDate(item.updated_at)}
-              </Text>
-            </View>
-          </Pressable>
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 110 }}
+        renderItem={({ item, index }) => (
+          <Animated.View entering={FadeInDown.delay(index * 30).duration(220)}>
+            <PageCard
+              page={item}
+              index={index}
+              color={folder?.color ?? PAPER.line}
+              onPress={() => openPage(item.id)}
+              onLongPress={() => pageMenu(item)}
+            />
+          </Animated.View>
         )}
         ListEmptyComponent={
           <Text className="mt-10 text-center text-base" style={{ color: PAPER.inkSoft }}>
-            {tag ? `Нет записей с меткой #${tag}` : 'Пока пусто. Нажми +, чтобы создать запись.'}
+            {tag ? `Нет записей с меткой #${tag}` : 'Здесь пока пусто.\nНажми «+», чтобы создать первую запись.'}
           </Text>
         }
       />
 
-      <Pressable
+      <PressableScale
         onPress={async () => openPage(await createPage(db, folderId), true)}
-        className="absolute bottom-8 right-6 h-14 w-14 items-center justify-center rounded-full active:opacity-80"
-        style={{ backgroundColor: PAPER.ink }}>
-        <Text className="text-3xl" style={{ color: PAPER.bg, marginTop: -2 }}>
-          +
-        </Text>
-      </Pressable>
-    </View>
+        scaleTo={0.9}
+        style={{
+          position: 'absolute',
+          bottom: 32,
+          right: 24,
+          width: 58,
+          height: 58,
+          borderRadius: 29,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: PAPER.ink,
+          ...PAPER_SHADOW,
+          elevation: 5,
+        }}>
+        <Text style={{ color: PAPER.bg, fontSize: 30, lineHeight: 34 }}>+</Text>
+      </PressableScale>
+    </PaperBackground>
   );
 }

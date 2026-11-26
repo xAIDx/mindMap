@@ -1,26 +1,40 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { addDatabaseChangeListener, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 
 // Загружает данные из базы и сам перезагружает их при любом изменении в базе.
-// Благодаря этому панель и экраны обновляются сразу после создания/удаления.
+// Когда меняются параметры (другая папка), старые данные не показываются ни на миг.
 export function useLiveQuery<T>(
   query: (db: SQLiteDatabase) => Promise<T>,
   deps: unknown[],
   initial: T
 ) {
   const db = useSQLiteContext();
-  const [data, setData] = useState<T>(initial);
+  const key = JSON.stringify(deps);
+  const [state, setState] = useState<{ key: string; data: T }>({ key, data: initial });
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const load = useCallback(() => {
-    query(db).then(setData).catch(console.warn);
-  }, [db, ...deps]);
+  // всегда держим свежую функцию запроса, не перезапуская подписку
+  const queryRef = useRef(query);
+  useLayoutEffect(() => {
+    queryRef.current = query;
+  });
 
   useEffect(() => {
+    let active = true;
+    const load = () => {
+      queryRef
+        .current(db)
+        .then((data) => {
+          if (active) setState({ key, data });
+        })
+        .catch(console.warn);
+    };
     load();
     const sub = addDatabaseChangeListener(load);
-    return () => sub.remove();
-  }, [load]);
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [db, key]);
 
-  return data;
+  return state.key === key ? state.data : initial;
 }

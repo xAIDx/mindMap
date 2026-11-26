@@ -82,3 +82,12 @@ export async function moveBlock(db: SQLiteDatabase, pageId: number, id: number, 
     await db.runAsync('UPDATE blocks SET sort = ? WHERE id = ?', a.sort, b.id);
   });
 }
+
+// Сохранить новый порядок блоков после перетаскивания
+export async function setBlockOrder(db: SQLiteDatabase, ids: number[]) {
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < ids.length; i++) {
+      await db.runAsync('UPDATE blocks SET sort = ? WHERE id = ?', i + 1, ids[i]);
+    }
+  });
+}

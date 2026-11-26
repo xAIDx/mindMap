@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import * as Clipboard from 'expo-clipboard';
 import { Block, BlockData, ChecklistItem, parseBlock } from '../db/blocks';
 import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
-import { nextColor, PAPER, textOn } from '../constants/palette';
+import { hand, PAPER, PAPER_SHADOW, textOn } from '../constants/palette';
+import { hapticTap, playSound } from '../lib/feedback';
+import { MediaViewer } from './MediaViewer';
+import { ColorPopover, type Anchor } from './ColorPopover';
+import { PressableScale } from './PressableScale';
 
 type Props = {
   block: Block;
@@ -17,7 +21,7 @@ type Props = {
 // Один блок на странице: слева содержимое, справа ⋮ для меню
 export function BlockView({ block, autoFocus, onChange, onMenu }: Props) {
   return (
-    <View className="mb-3 flex-row items-start">
+    <View className="flex-row items-start">
       <View className="flex-1">
         {block.type === 'text' && <TextBlock block={block} autoFocus={autoFocus} onChange={onChange} />}
         {block.type === 'heading' && (
@@ -55,7 +59,7 @@ function TextBlock({ block, autoFocus, onChange }: InnerProps) {
         setText(t);
         save(t);
       }}
-      placeholder="Пиши здесь…"
+      placeholder="Начни писать…"
       placeholderTextColor={PAPER.line}
       className="text-base"
       style={{ color: PAPER.ink, lineHeight: 22, paddingVertical: 4 }}
@@ -76,7 +80,7 @@ function HeadingBlock({ block, autoFocus, onChange }: InnerProps) {
         setText(t);
         save(t);
       }}
-      placeholder="ЗАГОЛОВОК"
+      placeholder="Заголовок раздела"
       placeholderTextColor={PAPER.line}
       className="rounded-md px-3 py-1.5 text-center text-sm"
       style={{
@@ -94,15 +98,20 @@ function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
   const initial = parseBlock<'sticker'>(block);
   const [text, setText] = useState(initial.text ?? '');
   const [color, setColor] = useState(initial.color ?? '#FAC775');
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const dotRef = useRef<ComponentRef<typeof View>>(null);
   const save = useDebouncedCallback((d: BlockData['sticker']) => onChange(d));
   const ink = textOn(color);
   // лёгкий наклон, как у наклейки: у соседних блоков в разные стороны
   const rotate = block.id % 2 === 0 ? '-1.2deg' : '1deg';
 
+  const openPalette = () => {
+    hapticTap();
+    dotRef.current?.measureInWindow((x: number, y: number, w: number, h: number) => setAnchor({ x, y, w, h }));
+  };
+
   return (
-    <View
-      className="rounded-xl p-3"
-      style={{ backgroundColor: color, transform: [{ rotate }], borderWidth: 1, borderColor: PAPER.line }}>
+    <View className="rounded-xl p-3" style={{ backgroundColor: color, transform: [{ rotate }], ...PAPER_SHADOW }}>
       <TextInput
         multiline
         autoFocus={autoFocus}
@@ -111,20 +120,33 @@ function StickerBlock({ block, autoFocus, onChange }: InnerProps) {
           setText(t);
           save({ text: t, color });
         }}
-        placeholder="Стикер…"
+        placeholder="Напиши что-нибудь…"
         placeholderTextColor={ink}
-        className="text-base"
-        style={{ color: ink, paddingVertical: 0, paddingRight: 24 }}
+        style={{
+          color: ink,
+          paddingVertical: 0,
+          paddingRight: 30,
+          ...hand(24, true),
+        }}
       />
-      <Pressable
-        hitSlop={8}
-        onPress={() => {
-          const c = nextColor(color);
+      <View ref={dotRef} collapsable={false} style={{ position: 'absolute', right: 10, top: 10 }}>
+        <Pressable
+          hitSlop={10}
+          onPress={openPalette}
+          className="h-6 w-6 items-center justify-center rounded-full"
+          style={{ backgroundColor: 'rgba(255,255,255,0.35)', borderWidth: 1.5, borderColor: ink }}>
+          <View className="h-3 w-3 rounded-full" style={{ backgroundColor: ink, opacity: 0.7 }} />
+        </Pressable>
+      </View>
+      <ColorPopover
+        anchor={anchor}
+        value={color}
+        onClose={() => setAnchor(null)}
+        onPick={(c) => {
+          playSound('tap');
           setColor(c);
           save({ text, color: c });
         }}
-        className="absolute right-2 top-2 h-5 w-5 rounded-full"
-        style={{ backgroundColor: nextColor(color), borderWidth: 1, borderColor: ink }}
       />
     </View>
   );
@@ -144,12 +166,16 @@ function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
   };
 
   return (
-    <View className="rounded-xl p-2" style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+    <View className="rounded-xl p-2" style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line, ...PAPER_SHADOW }}>
       {items.map((item, i) => (
         <View key={i} className="flex-row items-center">
           <Pressable
             hitSlop={6}
-            onPress={() => update(items.map((it, k) => (k === i ? { ...it, done: !it.done } : it)))}
+            onPress={() => {
+              if (!item.done) playSound('tap');
+              hapticTap();
+              update(items.map((it, k) => (k === i ? { ...it, done: !it.done } : it)));
+            }}
             className="mr-2 h-5 w-5 items-center justify-center rounded"
             style={{ borderWidth: 1.5, borderColor: PAPER.inkSoft, backgroundColor: item.done ? PAPER.ink : 'transparent' }}>
             {item.done ? <Text style={{ color: PAPER.bg, fontSize: 12, lineHeight: 14 }}>✓</Text> : null}
@@ -158,7 +184,7 @@ function ChecklistBlock({ block, autoFocus, onChange }: InnerProps) {
             autoFocus={autoFocus && i === 0}
             value={item.text}
             onChangeText={(t) => update(items.map((it, k) => (k === i ? { ...it, text: t } : it)))}
-            placeholder="Пункт"
+            placeholder="Что нужно сделать"
             placeholderTextColor={PAPER.line}
             className="flex-1 text-base"
             style={{
@@ -191,7 +217,7 @@ function LinkBlock({ block }: { block: Block }) {
     <Pressable
       onPress={() => Linking.openURL(d.url)}
       className="flex-row overflow-hidden rounded-xl active:opacity-80"
-      style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line }}>
+      style={{ backgroundColor: PAPER.card, borderWidth: 1, borderColor: PAPER.line, ...PAPER_SHADOW }}>
       {d.thumb ? (
         <Image
           source={{ uri: d.thumb }}
@@ -217,23 +243,38 @@ function LinkBlock({ block }: { block: Block }) {
   );
 }
 
-// Фото, приклеенное «скотчем»
+// Фото, приклеенное «скотчем». Нажатие — открыть на весь экран
 function ImageBlock({ block }: { block: Block }) {
   const d = parseBlock<'image'>(block);
   const ratio = d.width && d.height ? d.width / d.height : 4 / 3;
+  const [open, setOpen] = useState(false);
   return (
     <View className="items-center">
       <View
         className="absolute z-10 h-5 w-16 rounded-sm"
         style={{ top: -6, backgroundColor: '#FAC775', opacity: 0.7, transform: [{ rotate: '-4deg' }] }}
       />
-      <View className="w-full rounded-lg bg-white p-2" style={{ borderWidth: 1, borderColor: PAPER.line }}>
+      <PressableScale
+        onPress={() => {
+          hapticTap();
+          setOpen(true);
+        }}
+        scaleTo={0.98}
+        style={{
+          width: '100%',
+          borderRadius: 8,
+          backgroundColor: '#fff',
+          padding: 8,
+          transform: [{ rotate: block.id % 2 ? '0.6deg' : '-0.6deg' }],
+          ...PAPER_SHADOW,
+        }}>
         <Image
           source={{ uri: d.uri }}
           style={{ width: '100%', aspectRatio: Math.max(ratio, 0.5), borderRadius: 4 }}
           contentFit="cover"
         />
-      </View>
+      </PressableScale>
+      <MediaViewer media={open ? { kind: 'image', uri: d.uri } : null} onClose={() => setOpen(false)} />
     </View>
   );
 }
@@ -241,17 +282,30 @@ function ImageBlock({ block }: { block: Block }) {
 function VideoBlock({ block }: { block: Block }) {
   const d = parseBlock<'video'>(block);
   const ratio = d.width && d.height ? d.width / d.height : 16 / 9;
+  const [open, setOpen] = useState(false);
   const player = useVideoPlayer(d.uri, (p) => {
     p.loop = false;
   });
   return (
-    <View className="rounded-lg bg-white p-2" style={{ borderWidth: 1, borderColor: PAPER.line }}>
+    <View className="rounded-lg bg-white p-2" style={PAPER_SHADOW}>
       <VideoView
         player={player}
         style={{ width: '100%', aspectRatio: Math.max(ratio, 0.5), borderRadius: 4 }}
         nativeControls
         contentFit="contain"
       />
+      <Pressable
+        hitSlop={8}
+        onPress={() => {
+          hapticTap();
+          player.pause();
+          setOpen(true);
+        }}
+        className="absolute right-4 top-4 rounded-md px-2 py-1"
+        style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Text style={{ color: '#fff', fontSize: 12 }}>⤢ На весь экран</Text>
+      </Pressable>
+      <MediaViewer media={open ? { kind: 'video', uri: d.uri } : null} onClose={() => setOpen(false)} />
     </View>
   );
 }
@@ -300,7 +354,7 @@ function CodeBlock({ block, autoFocus, onChange }: InnerProps) {
           setCode(t);
           save({ code: t, lang });
         }}
-        placeholder="// код здесь"
+        placeholder="Вставь или напиши код"
         placeholderTextColor="#888780"
         autoCapitalize="none"
         autoCorrect={false}

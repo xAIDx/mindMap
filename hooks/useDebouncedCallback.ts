@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 // Сохраняет не на каждую букву, а через паузу в наборе.
 // Если экран закрывается раньше — сохраняет сразу, чтобы ничего не потерялось.
@@ -6,7 +6,9 @@ export function useDebouncedCallback<T>(fn: (value: T) => void, delay = 400) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<{ value: T } | null>(null);
   const fnRef = useRef(fn);
-  fnRef.current = fn;
+  useLayoutEffect(() => {
+    fnRef.current = fn;
+  });
 
   const flush = useCallback(() => {
     if (timer.current) {

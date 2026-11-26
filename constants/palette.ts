@@ -8,6 +8,31 @@ export const PAPER = {
   inkSoft: '#5F5E5A',
 };
 
+// Рукописный шрифт для заголовков (Caveat, есть кириллица)
+export const FONT = {
+  hand: 'Caveat_700Bold',
+  handMedium: 'Caveat_500Medium',
+};
+
+// Стиль рукописного текста. У Caveat длинные хвостики букв (д, у, р),
+// поэтому высота строки больше обычной — иначе Android их обрезает
+export function hand(size: number, medium = false) {
+  return {
+    fontFamily: medium ? FONT.handMedium : FONT.hand,
+    fontSize: size,
+    lineHeight: Math.round(size * 1.45),
+  } as const;
+}
+
+// Мягкая тень, как у бумажки на столе
+export const PAPER_SHADOW = {
+  elevation: 2,
+  shadowColor: '#5F5E5A',
+  shadowOpacity: 0.15,
+  shadowRadius: 3,
+  shadowOffset: { width: 0, height: 1 },
+};
+
 export const FOLDER_COLORS = [
   { bg: '#FAC775', text: '#412402' },
   { bg: '#BA7517', text: '#FAEEDA' },

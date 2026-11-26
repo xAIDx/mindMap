@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +14,7 @@ import {
   getBlocks,
   moveBlock,
   parseBlock,
+  setBlockOrder,
   updateBlock,
 } from '../../db/blocks';
 import { extractUrl, fetchLinkPreview } from '../../lib/linkPreview';
@@ -31,7 +26,13 @@ import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { BlockView } from '../../components/BlockView';
 import { PromptDialog } from '../../components/PromptDialog';
-import { PAPER } from '../../constants/palette';
+import { hand, PAPER } from '../../constants/palette';
+import { AddBlockMenu, type AddKind } from '../../components/AddBlockMenu';
+import { Trash2 } from 'lucide-react-native';
+import { PaperBackground } from '../../components/PaperBackground';
+import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
+import { SortableBlocks } from '../../components/SortableBlocks';
+import { confirmAction, showMenu } from '../../lib/menu';
 
 // Блоки, которые создаются сразу пустыми
 type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code';
@@ -57,9 +58,6 @@ export default function PageScreen() {
   const screenStyle = useAnimatedStyle(() => ({
     paddingBottom: keyboard.height.value > 0 ? keyboard.height.value + bottomInset : 0,
   }));
-  const toolbarStyle = useAnimatedStyle(() => ({
-    paddingBottom: keyboard.height.value > 0 ? 10 : Math.max(bottomInset, 10),
-  }));
 
   const page = useLiveQuery((d) => getPage(d, pageId), [pageId], null as Page | null);
   const blocks = useLiveQuery((d) => getBlocks(d, pageId), [pageId], [] as Block[]);
@@ -75,6 +73,7 @@ export default function PageScreen() {
   const [dialog, setDialog] = useState<'tag' | 'link' | null>(null);
   const [linkInitial, setLinkInitial] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   // Заголовок подгружаем один раз для каждой страницы, дальше он живёт в state
   const loadedFor = useRef<number | null>(null);
@@ -92,9 +91,11 @@ export default function PageScreen() {
 
   // Пустую новую запись удаляем, когда уходим с экрана
   const titleRef = useRef(title);
-  titleRef.current = title;
   const contentCountRef = useRef(0);
-  contentCountRef.current = blocks.length + tags.length;
+  useEffect(() => {
+    titleRef.current = title;
+    contentCountRef.current = blocks.length + tags.length;
+  });
   useFocusEffect(
     useCallback(() => {
       return () => {
@@ -106,40 +107,27 @@ export default function PageScreen() {
   );
 
   const confirmDeletePage = useCallback(() => {
-    Alert.alert('Удалить запись?', 'Это нельзя отменить.', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: async () => {
-          await deletePage(db, pageId);
-          router.back();
-        },
-      },
-    ]);
+    confirmAction('Удалить запись?', 'Это нельзя отменить.', async () => {
+      playSound('rustle');
+      await deletePage(db, pageId);
+      router.back();
+    });
   }, [db, pageId]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
       title: folder?.name ?? '',
-      headerLeft: () => (
-        <Pressable onPress={() => router.back()} className="px-4 py-2">
-          <Text className="text-2xl" style={{ color: PAPER.ink }}>
-            ←
-          </Text>
-        </Pressable>
-      ),
       headerRight: () => (
-        <Pressable onPress={confirmDeletePage} className="px-4 py-2">
-          <Text className="text-sm" style={{ color: PAPER.inkSoft }}>
-            Удалить
-          </Text>
+        <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }}>
+          <Trash2 size={22} color={PAPER.inkSoft} strokeWidth={2} />
         </Pressable>
       ),
     });
   }, [navigation, folder?.name, confirmDeletePage]);
 
   const add = async (type: SimpleType) => {
+    playSound('pencil');
+    hapticTap();
     const blockId = await addBlock(db, pageId, type, NEW_BLOCK[type]);
     setNewBlockId(blockId);
     touchPage(db, pageId);
@@ -156,6 +144,7 @@ export default function PageScreen() {
     const url = extractUrl(text) ?? text.trim();
     setDialog(null);
     setBusy(true);
+    playSound('pencil');
     const preview = await fetchLinkPreview(url);
     await addBlock(db, pageId, 'link', preview);
     touchPage(db, pageId);
@@ -167,53 +156,54 @@ export default function PageScreen() {
       setBusy(true);
       const media = await pickMedia(kind);
       if (media) {
+        playSound('attach');
         await addBlock(db, pageId, kind === 'images' ? 'image' : 'video', media);
         touchPage(db, pageId);
       }
     } catch (e) {
-      Alert.alert('Не получилось добавить файл', String(e));
+      showMenu({ title: 'Не получилось добавить файл', message: String(e), actions: [] });
     } finally {
       setBusy(false);
     }
   };
 
   const removeBlock = (b: Block) => {
+    playSound('rustle');
     if (b.type === 'image' || b.type === 'video') {
       removeMedia(parseBlock<'image'>(b).uri);
     }
     deleteBlock(db, b.id);
   };
 
-  const toolbar: { key: string; label: string; onPress: () => void }[] = [
-    { key: 'text', label: 'Текст', onPress: () => add('text') },
-    { key: 'heading', label: 'Заголовок', onPress: () => add('heading') },
-    { key: 'sticker', label: 'Стикер', onPress: () => add('sticker') },
-    { key: 'checklist', label: 'Список', onPress: () => add('checklist') },
-    { key: 'link', label: 'Ссылка', onPress: openLinkDialog },
-    { key: 'image', label: 'Фото', onPress: () => addMedia('images') },
-    { key: 'video', label: 'Видео', onPress: () => addMedia('videos') },
-    { key: 'code', label: 'Код', onPress: () => add('code') },
-  ];
-
-  const blockMenu = (b: Block) => {
-    Alert.alert(
-      'Блок',
-      undefined,
-      [
-        { text: 'Вверх', onPress: () => moveBlock(db, pageId, b.id, -1) },
-        { text: 'Вниз', onPress: () => moveBlock(db, pageId, b.id, 1) },
-        { text: 'Удалить', style: 'destructive', onPress: () => removeBlock(b) },
-      ],
-      { cancelable: true }
-    );
+  const onAdd = (kind: AddKind) => {
+    if (kind === 'link') openLinkDialog();
+    else if (kind === 'image') addMedia('images');
+    else if (kind === 'video') addMedia('videos');
+    else add(kind);
   };
 
+  const blockMenu = (b: Block) => {
+    hapticTap();
+    showMenu({
+      title: 'Блок',
+      actions: [
+        { label: 'Выше', onPress: () => moveBlock(db, pageId, b.id, -1) },
+        { label: 'Ниже', onPress: () => moveBlock(db, pageId, b.id, 1) },
+        { label: 'Удалить', destructive: true, onPress: () => removeBlock(b) },
+      ],
+    });
+  };
+
+
   return (
+    <PaperBackground dots>
     <Animated.View style={[{ flex: 1 }, screenStyle]}>
-      <ScrollView
-        className="flex-1"
+      <View style={{ flex: 1 }}>
+      <GHScrollView
+        style={{ flex: 1 }}
+        scrollEnabled={!dragging}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
         <TextInput
           value={title}
           autoFocus={isNew === '1'}
@@ -223,8 +213,8 @@ export default function PageScreen() {
           }}
           placeholder="Название записи"
           placeholderTextColor={PAPER.line}
-          className="mb-2 text-2xl"
-          style={{ color: PAPER.ink, paddingVertical: 4 }}
+          className="mb-2"
+          style={{ color: PAPER.ink, paddingVertical: 2, ...hand(38) }}
         />
 
         <View className="mb-4 flex-row flex-wrap items-center gap-1.5">
@@ -232,10 +222,8 @@ export default function PageScreen() {
             <Pressable
               key={t.id}
               onPress={() =>
-                Alert.alert(`#${t.name}`, 'Убрать метку с записи?', [
-                  { text: 'Отмена', style: 'cancel' },
-                  { text: 'Убрать', onPress: () => removeTagFromPage(db, pageId, t.id) },
-                ])
+                confirmAction(`#${t.name}`, 'Убрать метку с записи?', () =>
+                  removeTagFromPage(db, pageId, t.id), 'Убрать')
               }
               className="rounded-full px-2.5 py-0.5"
               style={{ backgroundColor: PAPER.panel, borderWidth: 1, borderColor: PAPER.line }}>
@@ -251,18 +239,30 @@ export default function PageScreen() {
           </Pressable>
         </View>
 
-        {blocks.map((b) => (
-          <BlockView
-            key={b.id}
-            block={b}
-            autoFocus={b.id === newBlockId}
-            onChange={(data) => {
-              updateBlock(db, b.id, data);
-              touchPage(db, pageId);
-            }}
-            onMenu={() => blockMenu(b)}
-          />
-        ))}
+        <SortableBlocks
+          items={blocks}
+          onDragChange={setDragging}
+          onDragStart={() => {
+            Keyboard.dismiss();
+            hapticSoft();
+          }}
+          onReorder={(ids) => {
+            playSound('tap');
+            setBlockOrder(db, ids);
+            touchPage(db, pageId);
+          }}
+          renderItem={(b) => (
+            <BlockView
+              block={b}
+              autoFocus={b.id === newBlockId}
+              onChange={(data) => {
+                updateBlock(db, b.id, data);
+                touchPage(db, pageId);
+              }}
+              onMenu={() => blockMenu(b)}
+            />
+          )}
+        />
 
         {busy ? (
           <Text className="mb-3 text-center text-sm" style={{ color: PAPER.inkSoft }}>
@@ -272,44 +272,18 @@ export default function PageScreen() {
 
         {blocks.length === 0 && !busy ? (
           <Text className="mt-6 text-center text-sm" style={{ color: PAPER.line }}>
-            Добавь первый блок снизу
+            Нажми «+» внизу, чтобы добавить текст, фото, ссылку…
           </Text>
         ) : null}
-      </ScrollView>
+      </GHScrollView>
 
-      <Animated.View
-        style={[
-          {
-            borderTopWidth: 1,
-            paddingTop: 10,
-            borderColor: PAPER.line,
-            backgroundColor: PAPER.panel,
-          },
-          toolbarStyle,
-        ]}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="always"
-          contentContainerStyle={{ paddingHorizontal: 8, gap: 4 }}>
-          {toolbar.map((t) => (
-            <Pressable
-              key={t.key}
-              onPress={t.onPress}
-              disabled={busy}
-              className="rounded-lg px-3 py-1.5 active:opacity-60">
-              <Text className="text-sm" style={{ color: PAPER.ink }}>
-                + {t.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </Animated.View>
+      <AddBlockMenu bottom={Math.max(insets.bottom, 8) + 16} disabled={busy} onPick={onAdd} />
+      </View>
 
       <PromptDialog
         visible={dialog === 'tag'}
         title="Новая метка"
-        placeholder="атака"
+        placeholder="Например: атака"
         onCancel={() => setDialog(null)}
         onSave={async (v) => {
           await addTagToPage(db, pageId, v);
@@ -321,11 +295,12 @@ export default function PageScreen() {
       <PromptDialog
         visible={dialog === 'link'}
         title="Ссылка"
-        placeholder="https://www.tiktok.com/…"
+        placeholder="Вставь ссылку из TikTok, YouTube или сайта"
         initialValue={linkInitial}
         onCancel={() => setDialog(null)}
         onSave={addLink}
       />
     </Animated.View>
+    </PaperBackground>
   );
 }

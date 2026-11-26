@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Text } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
@@ -14,7 +14,13 @@ import {
 import { useLiveQuery } from '../../db/useLiveQuery';
 import { FolderCard } from '../../components/FolderCard';
 import { NameDialog } from '../../components/NameDialog';
-import { PAPER } from '../../constants/palette';
+import { PAPER, PAPER_SHADOW } from '../../constants/palette';
+import { PaperBackground } from '../../components/PaperBackground';
+import { PressableScale } from '../../components/PressableScale';
+import { hapticTap, playSound } from '../../lib/feedback';
+import { confirmAction, showMenu } from '../../lib/menu';
+import { foldersLabel, recordsLabel } from '../../lib/plural';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
 // Экран раздела: сетка папок (например, карты для лайнапов)
 export default function SectionScreen() {
@@ -36,26 +42,28 @@ export default function SectionScreen() {
 
   const totalPages = folders.reduce((sum, f) => sum + f.pages_count, 0);
 
-  const showMenu = (f: Folder) => {
-    Alert.alert(f.name, undefined, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: () =>
-          Alert.alert('Удалить папку?', 'Все записи внутри тоже удалятся.', [
-            { text: 'Отмена', style: 'cancel' },
-            { text: 'Удалить', style: 'destructive', onPress: () => deleteFolder(db, f.id) },
-          ]),
-      },
-      { text: 'Изменить', onPress: () => setDialog({ mode: 'edit', folder: f }) },
-    ]);
+  const folderMenu = (f: Folder) => {
+    showMenu({
+      title: f.name,
+      actions: [
+        { label: 'Изменить', onPress: () => setDialog({ mode: 'edit', folder: f }) },
+        {
+          label: 'Удалить',
+          destructive: true,
+          onPress: () =>
+            confirmAction('Удалить папку?', 'Все записи внутри тоже удалятся.', () => {
+              playSound('rustle');
+              deleteFolder(db, f.id);
+            }),
+        },
+      ],
+    });
   };
 
   return (
-    <View className="flex-1">
+    <PaperBackground>
       <Text className="px-4 pb-2 text-sm" style={{ color: PAPER.inkSoft }}>
-        {folders.length} папок · {totalPages} записей
+        {foldersLabel(folders.length)} · {recordsLabel(totalPages)}
       </Text>
 
       <FlatList
@@ -64,36 +72,55 @@ export default function SectionScreen() {
         numColumns={2}
         columnWrapperStyle={{ gap: 12 }}
         contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 14, paddingBottom: 100 }}
-        renderItem={({ item }) => (
-          <FolderCard
-            name={item.name}
-            color={item.color}
-            subtitle={`${item.pages_count} шт`}
-            onPress={() =>
-              router.navigate({ pathname: '/folder/[id]', params: { id: String(item.id) } })
-            }
-            onLongPress={() => showMenu(item)}
-          />
+        renderItem={({ item, index }) => (
+          <Animated.View style={{ flex: 1 }} entering={FadeInDown.delay(index * 40).duration(250)}>
+            <FolderCard
+              name={item.name}
+              color={item.color}
+              subtitle={recordsLabel(item.pages_count)}
+              onPress={() => {
+                playSound('flip');
+                hapticTap();
+                router.push({ pathname: '/folder/[id]', params: { id: String(item.id) } });
+              }}
+              onLongPress={() => {
+                hapticTap();
+                folderMenu(item);
+              }}
+            />
+          </Animated.View>
         )}
         ListEmptyComponent={
           <Text className="mt-10 text-center text-base" style={{ color: PAPER.inkSoft }}>
-            Пока пусто. Нажми +, чтобы создать первую папку.
+            Здесь пока пусто.
+Нажми «+», чтобы создать первую папку.
           </Text>
         }
       />
 
-      <Pressable
+      <PressableScale
         onPress={() => setDialog({ mode: 'create' })}
-        className="absolute bottom-8 right-6 h-14 w-14 items-center justify-center rounded-full active:opacity-80"
-        style={{ backgroundColor: PAPER.ink }}>
-        <Text className="text-3xl" style={{ color: PAPER.bg, marginTop: -2 }}>
-          +
-        </Text>
-      </Pressable>
+        scaleTo={0.9}
+        style={{
+          position: 'absolute',
+          bottom: 32,
+          right: 24,
+          width: 58,
+          height: 58,
+          borderRadius: 29,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: PAPER.ink,
+          ...PAPER_SHADOW,
+          elevation: 5,
+        }}>
+        <Text style={{ color: PAPER.bg, fontSize: 30, lineHeight: 34 }}>+</Text>
+      </PressableScale>
 
       <NameDialog
         visible={dialog !== null}
         title={dialog?.mode === 'edit' ? 'Изменить папку' : 'Новая папка'}
+        placeholder="Название папки, например «Ascent»"
         initialName={dialog?.mode === 'edit' ? dialog.folder.name : ''}
         initialColor={dialog?.mode === 'edit' ? dialog.folder.color : undefined}
         onCancel={() => setDialog(null)}
@@ -102,10 +129,11 @@ export default function SectionScreen() {
             await updateFolder(db, dialog.folder.id, name, color);
           } else {
             await createFolder(db, name, sectionId, color);
+            playSound('pencil');
           }
           setDialog(null);
         }}
       />
-    </View>
+    </PaperBackground>
   );
 }

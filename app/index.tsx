@@ -1,16 +1,17 @@
 import { Text, View } from 'react-native';
-import { PAPER } from '../constants/palette';
+import { hand, PAPER } from '../constants/palette';
+import { PaperBackground } from '../components/PaperBackground';
 
 // Стартовый экран: подсказка, пока раздел не выбран
 export default function Home() {
   return (
-    <View className="flex-1 items-center justify-center p-8">
-      <Text className="mb-2 text-2xl" style={{ color: PAPER.ink }}>
-        Мои полки
-      </Text>
-      <Text className="text-center text-base" style={{ color: PAPER.inkSoft }}>
-        Открой панель слева (☰) и выбери раздел или создай новый.
-      </Text>
-    </View>
+    <PaperBackground dots>
+      <View className="flex-1 items-center justify-center p-8">
+        <Text style={{ color: PAPER.ink, ...hand(44) }}>Мои полки</Text>
+        <Text className="mt-2 text-center text-base" style={{ color: PAPER.inkSoft }}>
+          Нажми ☰ слева сверху, чтобы выбрать раздел или создать новый.
+        </Text>
+      </View>
+    </PaperBackground>
   );
 }
