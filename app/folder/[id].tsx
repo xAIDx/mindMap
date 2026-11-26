@@ -1,9 +1,13 @@
-import { useLayoutEffect, useState } from 'react';
-import { FlatList, Pressable, ScrollView, Text } from 'react-native';
+import { useCallback, useLayoutEffect, useState } from 'react';
+import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { ArrowUpDown } from 'lucide-react-native';
+import { getSetting, setSetting } from '../../db/settings';
+import { showMenu } from '../../lib/menu';
+import { HeaderMenuButton } from '../../components/HeaderMenuButton';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Folder, getFolder } from '../../db/folders';
-import { createPage, getPages, movePage, PageRow } from '../../db/pages';
+import { createPage, getPages, movePage, PageRow, type PageSort } from '../../db/pages';
 import { getFolderTags } from '../../db/tags';
 import { useScreenQuery } from '../../db/useLiveQuery';
 import { PAPER, PAPER_SHADOW } from '../../constants/palette';
@@ -27,7 +31,9 @@ export default function FolderScreen() {
   const [moving, setMoving] = useState<PageRow | null>(null);
 
   const folder = useScreenQuery((d) => getFolder(d, folderId), [folderId], null as Folder | null, ['folders']);
-  const pages = useScreenQuery((d) => getPages(d, folderId, tag), [folderId, tag], [] as PageRow[], [
+  const sortRaw = useScreenQuery((d) => getSetting(d, 'page_sort'), [], null as string | null, ['settings']);
+  const sort: PageSort = sortRaw === 'created' || sortRaw === 'title' ? sortRaw : 'updated';
+  const pages = useScreenQuery((d) => getPages(d, folderId, tag, sort), [folderId, tag, sort], [] as PageRow[], [
     'pages',
     'blocks',
     'tags',
@@ -39,11 +45,32 @@ export default function FolderScreen() {
     'pages',
   ]);
 
+  const sortMenu = useCallback(() => {
+    hapticTap();
+    const opt = (key: PageSort, label: string) => ({
+      label: (sort === key ? '✓ ' : '') + label,
+      onPress: () => setSetting(db, 'page_sort', key),
+    });
+    showMenu({
+      title: 'Сортировка',
+      message: 'Закреплённые записи всегда остаются сверху.',
+      actions: [opt('updated', 'Недавно изменённые'), opt('created', 'Недавно созданные'), opt('title', 'По названию')],
+    });
+  }, [db, sort]);
+
   useLayoutEffect(() => {
     navigation.setOptions({
       title: folder?.name ?? '',
+      headerRight: () => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <Pressable hitSlop={10} onPress={sortMenu}>
+            <ArrowUpDown size={22} color={PAPER.ink} strokeWidth={2} />
+          </Pressable>
+          <HeaderMenuButton />
+        </View>
+      ),
     });
-  }, [navigation, folder?.name]);
+  }, [navigation, folder?.name, sortMenu]);
 
   const openPage = (pageId: number, isNew = false) => {
     playSound('flip');

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Keyboard, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -13,6 +13,7 @@ import {
   BlockData,
   deleteBlock,
   restoreBlock,
+  mergeAdjacentText,
   getBlocks,
   moveBlock,
   parseBlock,
@@ -25,17 +26,28 @@ import { addTagToPage, getPageTags, removeTagFromPage, Tag } from '../../db/tags
 import { Folder, getFolder } from '../../db/folders';
 import { useScreenQuery } from '../../db/useLiveQuery';
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
-import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
-import { BlockView } from '../../components/BlockView';
+import Animated, {
+  scrollTo,
+  useAnimatedKeyboard,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useScrollOffset,
+} from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
+import { BlockView, focusBlock } from '../../components/BlockView';
 import { PromptDialog } from '../../components/PromptDialog';
 import { hand, PAPER } from '../../constants/palette';
 import { AddBlockMenu, type AddKind } from '../../components/AddBlockMenu';
-import { Trash2 } from 'lucide-react-native';
+import { Trash2, Undo2 } from 'lucide-react-native';
+import { runUndo, setUndoListener } from '../../lib/undo';
 import { PaperBackground } from '../../components/PaperBackground';
 import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
 import { SortableBlocks } from '../../components/SortableBlocks';
 import { showMenu } from '../../lib/menu';
 import { showToast } from '../../lib/toast';
+
+// прокрутка, которой можно управлять из анимаций (для автопрокрутки при перетаскивании)
+const AnimatedScroll = Animated.createAnimatedComponent(GHScrollView);
 
 // Блоки, которые создаются сразу пустыми
 type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code';
@@ -63,7 +75,8 @@ export default function PageScreen() {
   }));
 
   const page = useScreenQuery((d) => getPage(d, pageId), [pageId], null as Page | null, ['pages']);
-  const blocks = useScreenQuery((d) => getBlocks(d, pageId), [pageId], [] as Block[], ['blocks']);
+  const loadedBlocks = useScreenQuery((d) => getBlocks(d, pageId), [pageId], null as Block[] | null, ['blocks']);
+  const blocks = loadedBlocks ?? [];
   const tags = useScreenQuery((d) => getPageTags(d, pageId), [pageId], [] as Tag[], ['tags', 'page_tags']);
   const folder = useScreenQuery(
     (d) => (page ? getFolder(d, page.folder_id) : Promise.resolve(null)),
@@ -76,15 +89,60 @@ export default function PageScreen() {
   const [newBlockId, setNewBlockId] = useState<number | null>(null);
   // блок, где сейчас курсор: новые блоки из «+» вставляются сразу после него
   const focusedId = useRef<number | null>(null);
-  // поле «Пиши дальше…» в конце записи
-  const [draft, setDraft] = useState('');
-  const draftRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const draftLatest = useRef('');
-  const creatingDraft = useRef(false);
+  const addingTail = useRef(false);
+  // меняется, когда куски текста склеились — чтобы абзац перерисовался с новым текстом
+  const [textRev, setTextRev] = useState(0);
   const [dialog, setDialog] = useState<'tag' | 'link' | null>(null);
   const [linkInitial, setLinkInitial] = useState('');
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [canUndo, setCanUndo] = useState(false);
+  const scrollRef = useAnimatedRef<any>();
+  const scrollY = useScrollOffset(scrollRef);
+  const { height: winH } = useWindowDimensions();
+
+  // Прокрутка к курсору: чтобы строка, где пишешь, не пряталась под клавиатурой
+  const kbH = useRef(0);
+  const pendingCaret = useRef<number | null>(null);
+  const ensureVisible = useCallback(
+    (caretY: number) => {
+      pendingCaret.current = caretY;
+      if (!kbH.current) return; // клавиатура ещё выезжает — дождёмся её
+      const bottom = winH - kbH.current - 16;
+      const top = insets.top + 80;
+      let delta = 0;
+      if (caretY > bottom - 40) delta = caretY - (bottom - 120);
+      else if (caretY < top) delta = caretY - top - 40;
+      if (!delta) return;
+      const y = Math.max(0, scrollY.value + delta);
+      scheduleOnUI(() => {
+        'worklet';
+        scrollTo(scrollRef, 0, y, true);
+      });
+    },
+    [winH, insets.top, scrollY, scrollRef]
+  );
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (e) => {
+      kbH.current = e.endCoordinates.height + insets.bottom;
+      if (pendingCaret.current !== null) ensureVisible(pendingCaret.current);
+      pendingCaret.current = null;
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      kbH.current = 0;
+      pendingCaret.current = null;
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [ensureVisible, insets.bottom]);
+
+  useEffect(() => {
+    setUndoListener(setCanUndo);
+    return () => setUndoListener(null);
+  }, []);
 
   // Заголовок подгружаем один раз для каждой страницы, дальше он живёт в state
   const loadedFor = useRef<number | null>(null);
@@ -130,12 +188,19 @@ export default function PageScreen() {
     navigation.setOptions({
       title: folder?.name ?? '',
       headerRight: () => (
-        <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }}>
-          <Trash2 size={22} color={PAPER.inkSoft} strokeWidth={2} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          {canUndo ? (
+            <Pressable onPress={runUndo} hitSlop={10} style={{ padding: 4 }}>
+              <Undo2 size={22} color={PAPER.ink} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+          <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }}>
+            <Trash2 size={22} color={PAPER.inkSoft} strokeWidth={2} />
+          </Pressable>
+        </View>
       ),
     });
-  }, [navigation, folder?.name, confirmDeletePage]);
+  }, [navigation, folder?.name, confirmDeletePage, canUndo]);
 
   const add = async (type: SimpleType) => {
     playSound('pencil');
@@ -199,6 +264,11 @@ export default function PageScreen() {
   const removeBlock = async (b: Block) => {
     playSound('rustle');
     await deleteBlock(db, b.id);
+    // текст до и после удалённого блока снова становится одним
+    // (с небольшой паузой, чтобы сначала сохранилось то, что ты только что напечатал)
+    setTimeout(async () => {
+      if (await mergeAdjacentText(db, pageId)) setTextRev((r) => r + 1);
+    }, 600);
     showToast({
       message: 'Блок удалён',
       actionLabel: 'Вернуть',
@@ -210,37 +280,32 @@ export default function PageScreen() {
     });
   };
 
-  // Набрал первые буквы в «Пиши дальше…» — превращаем их в настоящий текстовый блок
-  const onDraftChange = async (t: string) => {
-    setDraft(t);
-    draftLatest.current = t;
-    if (!t || creatingDraft.current) return;
-    // вставили ссылку в пустое поле — сразу карточка (и текст рядом, если был)
-    const url = t.length > 6 ? extractUrl(t) : null;
-    if (url) {
-      creatingDraft.current = true;
-      setDraft('');
-      draftLatest.current = '';
-      const rest = t.replace(url, '').trim();
-      let after: number | null = null;
-      if (rest) after = await addBlock(db, pageId, 'text', { text: rest });
-      creatingDraft.current = false;
-      await addLinkAfter(after, url);
-      return;
-    }
-    creatingDraft.current = true;
-    const id = await addBlock(db, pageId, 'text', { text: t });
-    // если успел допечатать, пока блок создавался, — сохраняем всё
-    if (draftLatest.current !== t) await updateBlock(db, id, { text: draftLatest.current });
-    focusedId.current = id;
-    setNewBlockId(id);
-    setDraft('');
-    draftLatest.current = '';
-    creatingDraft.current = false;
-    touchPage(db, pageId);
-  };
+  const isEmptyText = (b: Block) => b.type === 'text' && !(parseBlock<'text'>(b).text ?? '').trim();
+  const lastBlock = blocks[blocks.length - 1];
 
-  const lastIsText = blocks.length > 0 && blocks[blocks.length - 1].type === 'text';
+  // В конце записи всегда есть пустой абзац, куда можно сразу писать
+  // (в новой записи и после фото/видео/ссылки)
+  useEffect(() => {
+    if (!loadedBlocks || addingTail.current) return;
+    const last = loadedBlocks[loadedBlocks.length - 1];
+    if (last && last.type === 'text') return;
+    addingTail.current = true;
+    addBlock(db, pageId, 'text', { text: '' }).finally(() => {
+      addingTail.current = false;
+    });
+  }, [loadedBlocks, db, pageId]);
+
+  // При открытии записи убираем лишние пустые абзацы (кроме последнего)
+  const cleaned = useRef<number | null>(null);
+  useEffect(() => {
+    if (!loadedBlocks || cleaned.current === pageId) return;
+    cleaned.current = pageId;
+    const extra = loadedBlocks.slice(0, -1).filter(isEmptyText);
+    (async () => {
+      for (const b of extra) await deleteBlock(db, b.id);
+      if (await mergeAdjacentText(db, pageId)) setTextRev((r) => r + 1);
+    })();
+  }, [loadedBlocks, db, pageId]);
 
   const onAdd = (kind: AddKind) => {
     if (kind === 'link') openLinkDialog();
@@ -266,11 +331,13 @@ export default function PageScreen() {
     <PaperBackground dots>
     <Animated.View style={[{ flex: 1 }, screenStyle]}>
       <View style={{ flex: 1 }}>
-      <GHScrollView
+      <AnimatedScroll
+        ref={scrollRef}
         style={{ flex: 1 }}
         scrollEnabled={!dragging}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120 }}>
         <TextInput
           value={title}
           autoFocus={isNew === '1'}
@@ -282,7 +349,7 @@ export default function PageScreen() {
           placeholderTextColor={PAPER.line}
           returnKeyType="next"
           submitBehavior="submit"
-          onSubmitEditing={() => draftRef.current?.focus()}
+          onSubmitEditing={() => lastBlock && focusBlock(lastBlock.id)}
           className="mb-2"
           style={{ color: PAPER.ink, paddingVertical: 2, ...hand(38) }}
         />
@@ -320,6 +387,9 @@ export default function PageScreen() {
 
         <SortableBlocks
           items={blocks}
+          canDrag={(b) => b.type !== 'text'}
+          scrollRef={scrollRef}
+          scrollY={scrollY}
           onDragChange={setDragging}
           onDragStart={() => {
             Keyboard.dismiss();
@@ -332,6 +402,7 @@ export default function PageScreen() {
           }}
           renderItem={(b) => (
             <BlockView
+              key={b.type === 'text' ? `${b.id}-${textRev}` : b.id}
               block={b}
               autoFocus={b.id === newBlockId}
               onChange={(data) => {
@@ -343,28 +414,16 @@ export default function PageScreen() {
                 focusedId.current = b.id;
               }}
               onPasteLink={(url) => addLinkAfter(b.id, url)}
+              onCaret={ensureVisible}
+              isLast={lastBlock?.id === b.id}
+              onEmptyBlur={() => {
+                // пустой абзац посреди записи не нужен — убираем (последний оставляем для письма)
+                if (lastBlock && lastBlock.id !== b.id) deleteBlock(db, b.id);
+              }}
             />
           )}
         />
 
-        {/* Всегда есть где писать: в новой записи и после фото/видео/ссылки в конце */}
-        {!lastIsText ? (
-          <TextInput
-            ref={draftRef}
-            multiline
-            value={draft}
-            onChangeText={onDraftChange}
-            onFocus={() => {
-              focusedId.current = null;
-            }}
-            placeholder={blocks.length ? 'Пиши дальше…' : 'Начни писать…'}
-            placeholderTextColor={PAPER.line}
-            style={{ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, minHeight: 120, textAlignVertical: 'top' }}
-          />
-        ) : (
-          // запас места внизу; нажатие по пустому месту убирает клавиатуру
-          <Pressable style={{ minHeight: 120 }} onPress={() => Keyboard.dismiss()} />
-        )}
 
         {busy ? (
           <Text className="mb-3 text-center text-sm" style={{ color: PAPER.inkSoft }}>
@@ -372,7 +431,7 @@ export default function PageScreen() {
           </Text>
         ) : null}
 
-      </GHScrollView>
+      </AnimatedScroll>
 
       <AddBlockMenu bottom={Math.max(insets.bottom, 8) + 16} disabled={busy} onPick={onAdd} />
       </View>

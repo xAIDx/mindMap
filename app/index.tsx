@@ -3,10 +3,10 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Image } from 'expo-image';
-import { ArchiveRestore, Pin, Search, X } from 'lucide-react-native';
+import { ArchiveRestore, PenLine, Pin, Search, X } from 'lucide-react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
-import { createFolder, getSectionsWithStats, type SectionStats } from '../db/folders';
-import { getRecentPages, pageSummary, type PageWithFolder } from '../db/pages';
+import { createFolder, getFolder, getSectionsWithStats, type FolderWithSection, type SectionStats } from '../db/folders';
+import { createPage, getRecentPages, pageSummary, type PageWithFolder } from '../db/pages';
 import { getAllTags } from '../db/tags';
 import { getSetting, setSetting } from '../db/settings';
 import { getSearchIndex, runSearch, type SearchIndex } from '../db/search';
@@ -20,6 +20,8 @@ import { FolderCard } from '../components/FolderCard';
 import { PageCard } from '../components/PageCard';
 import { PressableScale } from '../components/PressableScale';
 import { NameDialog } from '../components/NameDialog';
+import { FolderPicker } from '../components/FolderPicker';
+import { showToast } from '../lib/toast';
 
 // Главный экран: поиск, недавние записи, разделы
 export default function Home() {
@@ -27,6 +29,7 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [newSection, setNewSection] = useState(false);
+  const [pickQuick, setPickQuick] = useState(false);
   const searching = debounced.trim().length > 0;
 
   useEffect(() => {
@@ -92,10 +95,30 @@ export default function Home() {
   };
   const pageMenu = (p: PageWithFolder) => openPageMenu(db, p);
 
+  // Быстрая заметка: сразу новая запись в выбранной заранее папке
+  const createQuick = async (folderId: number) => {
+    playSound('pencil');
+    hapticTap();
+    const id = await createPage(db, folderId);
+    router.push({ pathname: '/page/[id]', params: { id: String(id), isNew: '1' } });
+  };
+  const quickNote = async () => {
+    const saved = Number((await getSetting(db, 'quick_folder')) ?? 0);
+    const folder = saved ? await getFolder(db, saved) : null;
+    if (folder && folder.parent_id !== null) createQuick(folder.id);
+    else setPickQuick(true);
+  };
+  const chooseQuickFolder = async (f: FolderWithSection) => {
+    setPickQuick(false);
+    await setSetting(db, 'quick_folder', String(f.id));
+    showToast({ message: `Быстрые заметки — в «${f.name}». Удерживай кнопку, чтобы поменять` });
+    createQuick(f.id);
+  };
+
 
   return (
     <PaperBackground dots>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 110 }}>
         {/* Поиск */}
         <View
           style={{
@@ -261,6 +284,40 @@ export default function Home() {
           </>
         )}
       </ScrollView>
+
+      {/* Быстрая заметка */}
+      {!searching && sections.length ? (
+        <PressableScale
+          onPress={quickNote}
+          onLongPress={() => {
+            hapticTap();
+            setPickQuick(true);
+          }}
+          delayLongPress={350}
+          scaleTo={0.9}
+          style={{
+            position: 'absolute',
+            right: 20,
+            bottom: 28,
+            width: 58,
+            height: 58,
+            borderRadius: 29,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: PAPER.ink,
+            ...PAPER_SHADOW,
+            elevation: 6,
+          }}>
+          <PenLine size={24} color={PAPER.bg} strokeWidth={2.2} />
+        </PressableScale>
+      ) : null}
+
+      <FolderPicker
+        visible={pickQuick}
+        title="Куда класть быстрые заметки?"
+        onClose={() => setPickQuick(false)}
+        onPick={chooseQuickFolder}
+      />
 
       <NameDialog
         visible={newSection}

@@ -11,7 +11,6 @@ import {
   ListChecks,
   Plus,
   StickyNote,
-  Type,
   type LucideIcon,
 } from 'lucide-react-native';
 import { hand, PAPER, PAPER_SHADOW } from '../constants/palette';
@@ -21,7 +20,6 @@ import { PressableScale } from './PressableScale';
 export type AddKind = 'text' | 'heading' | 'sticker' | 'checklist' | 'link' | 'image' | 'video' | 'code';
 
 const ITEMS: { kind: AddKind; label: string; Icon: LucideIcon; bg: string; fg: string }[] = [
-  { kind: 'text', label: 'Текст', Icon: Type, bg: '#F1EFE8', fg: '#444441' },
   { kind: 'heading', label: 'Заголовок', Icon: Heading1, bg: '#E6E3D9', fg: '#2C2C2A' },
   { kind: 'sticker', label: 'Стикер', Icon: StickyNote, bg: '#FAEEDA', fg: '#854F0B' },
   { kind: 'checklist', label: 'Список', Icon: ListChecks, bg: '#E1F5EE', fg: '#0F6E56' },

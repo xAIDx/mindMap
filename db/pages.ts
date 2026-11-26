@@ -49,7 +49,16 @@ export function pageSummary(p: PageRow) {
   return { preview: preview.replace(/\s+/g, ' ').trim(), thumb };
 }
 
-export function getPages(db: SQLiteDatabase, folderId: number, tag: string | null) {
+export type PageSort = 'updated' | 'created' | 'title';
+
+const SORT_SQL: Record<PageSort, string> = {
+  updated: 'p.updated_at DESC, p.id DESC',
+  created: 'p.created_at DESC, p.id DESC',
+  title: "CASE WHEN p.title = '' THEN 1 ELSE 0 END, p.title COLLATE NOCASE, p.id",
+};
+
+export function getPages(db: SQLiteDatabase, folderId: number, tag: string | null, sort: PageSort = 'updated') {
+  const order = SORT_SQL[sort] ?? SORT_SQL.updated;
   if (tag) {
     return db.getAllAsync<PageRow>(
       `SELECT p.*, ${PAGE_EXTRAS}
@@ -57,7 +66,7 @@ export function getPages(db: SQLiteDatabase, folderId: number, tag: string | nul
        WHERE p.folder_id = ? AND p.deleted_at IS NULL
          AND EXISTS (SELECT 1 FROM page_tags pt JOIN tags t ON t.id = pt.tag_id
                      WHERE pt.page_id = p.id AND t.name = ?)
-       ORDER BY p.pinned DESC, p.updated_at DESC, p.id DESC`,
+       ORDER BY p.pinned DESC, ${order}`,
       folderId,
       tag
     );
@@ -66,7 +75,7 @@ export function getPages(db: SQLiteDatabase, folderId: number, tag: string | nul
     `SELECT p.*, ${PAGE_EXTRAS}
      FROM pages p
      WHERE p.folder_id = ? AND p.deleted_at IS NULL
-     ORDER BY p.pinned DESC, p.updated_at DESC, p.id DESC`,
+     ORDER BY p.pinned DESC, ${order}`,
     folderId
   );
 }

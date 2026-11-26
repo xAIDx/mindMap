@@ -136,3 +136,39 @@ export async function insertBlockAfter<T extends BlockType>(
   });
   return id;
 }
+
+// Склеить подряд идущие куски текста в один (например, после удаления картинки между ними)
+export async function mergeAdjacentText(db: SQLiteDatabase, pageId: number) {
+  const list = await getBlocks(db, pageId);
+  let changed = false;
+  await db.withTransactionAsync(async () => {
+    let run: Block | null = null;
+    let runText = '';
+    let runMerged = false;
+    const flush = async () => {
+      if (run && runMerged) {
+        await db.runAsync('UPDATE blocks SET content = ? WHERE id = ?', JSON.stringify({ text: runText }), run.id);
+      }
+      run = null;
+      runMerged = false;
+    };
+    for (const b of list) {
+      if (b.type !== 'text') {
+        await flush();
+        continue;
+      }
+      const t = (parseBlock<'text'>(b).text ?? '').replace(/\s+$/, '');
+      if (!run) {
+        run = b;
+        runText = t;
+        continue;
+      }
+      runText = [runText, t].filter(Boolean).join('\n');
+      await db.runAsync('DELETE FROM blocks WHERE id = ?', b.id);
+      runMerged = true;
+      changed = true;
+    }
+    await flush();
+  });
+  return changed;
+}

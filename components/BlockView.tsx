@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -9,6 +9,7 @@ import { hand, PAPER, PAPER_SHADOW, textOn } from '../constants/palette';
 import { hapticTap, playSound } from '../lib/feedback';
 import { MediaViewer } from './MediaViewer';
 import { extractUrl } from '../lib/linkPreview';
+import { clearUndoTarget, setUndoTarget } from '../lib/undo';
 import { ColorPopover, type Anchor } from './ColorPopover';
 import { PressableScale } from './PressableScale';
 
@@ -21,15 +22,39 @@ type Props = {
   onFocus?: () => void;
   /** в текст вставили ссылку — превратить её в карточку */
   onPasteLink?: (url: string) => void;
+  /** абзац остался пустым, когда из него ушли */
+  onEmptyBlur?: () => void;
+  /** последний абзац записи — растягивается вниз, чтобы можно было нажать куда угодно и писать */
+  isLast?: boolean;
+  /** где на экране сейчас курсор (y) — чтобы страница прокрутилась и его было видно над клавиатурой */
+  onCaret?: (screenY: number) => void;
 };
 
+// Открыть абзац для письма по id (например, из «Enter» в названии)
+const focusers = new Map<number, () => void>();
+export function focusBlock(id: number) {
+  focusers.get(id)?.();
+}
+
 // Один блок на странице: слева содержимое, справа ⋮ для меню
-export function BlockView({ block, autoFocus, onChange, onMenu, onFocus, onPasteLink }: Props) {
+export function BlockView({
+  block,
+  autoFocus,
+  onChange,
+  onMenu,
+  onFocus,
+  onPasteLink,
+  onEmptyBlur,
+  isLast,
+  onCaret,
+}: Props) {
   const p = { block, autoFocus, onChange, onFocus };
   return (
     <View className="flex-row items-start">
       <View className="flex-1">
-        {block.type === 'text' && <TextBlock {...p} onPasteLink={onPasteLink} />}
+        {block.type === 'text' && (
+          <TextBlock {...p} onPasteLink={onPasteLink} onEmptyBlur={onEmptyBlur} isLast={isLast} onCaret={onCaret} />
+        )}
         {block.type === 'heading' && <HeadingBlock {...p} />}
         {block.type === 'sticker' && <StickerBlock {...p} />}
         {block.type === 'checklist' && <ChecklistBlock {...p} />}
@@ -38,9 +63,12 @@ export function BlockView({ block, autoFocus, onChange, onMenu, onFocus, onPaste
         {block.type === 'video' && <VideoBlock block={block} />}
         {block.type === 'code' && <CodeBlock {...p} />}
       </View>
-      <Pressable onPress={onMenu} hitSlop={10} className="ml-1 px-1.5 py-2">
-        <Text style={{ color: PAPER.inkSoft, fontSize: 18 }}>⋮</Text>
-      </Pressable>
+      {/* у текста нет меню — это просто страница, а не отдельный блок */}
+      {block.type !== 'text' ? (
+        <Pressable onPress={onMenu} hitSlop={10} className="ml-1 px-1.5 py-2">
+          <Text style={{ color: PAPER.inkSoft, fontSize: 18 }}>⋮</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -52,45 +80,166 @@ type InnerProps = {
   onFocus?: () => void;
 };
 
+const TEXT_STYLE = { color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, paddingRight: 4 } as const;
+
+// Текст: по умолчанию просто текст (страница свободно листается),
+// нажал на абзац — он становится полем ввода с курсором там, куда нажал
+type Line = { x: number; y: number; width: number; height: number; text: string };
+
+// Примерно находим, на какую букву нажали, по раскладке строк
+function offsetAt(lines: Line[], x: number, y: number, fallback: number) {
+  if (!lines.length) return fallback;
+  let idx = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i];
+    if (y < L.y + L.height || i === lines.length - 1) {
+      const len = L.text.replace(/\n$/, '').length;
+      const frac = L.width > 0 ? Math.min(1, Math.max(0, (x - L.x) / L.width)) : 1;
+      return Math.min(fallback, idx + Math.round(frac * len));
+    }
+    idx += L.text.length;
+  }
+  return fallback;
+}
+
 function TextBlock({
   block,
   autoFocus,
   onChange,
   onFocus,
   onPasteLink,
-}: InnerProps & { onPasteLink?: (url: string) => void }) {
+  onEmptyBlur,
+  isLast,
+  onCaret,
+}: InnerProps & {
+  onPasteLink?: (url: string) => void;
+  onEmptyBlur?: () => void;
+  isLast?: boolean;
+  onCaret?: (screenY: number) => void;
+}) {
   const [text, setText] = useState(parseBlock<'text'>(block).text ?? '');
-  // при автофокусе ставим курсор в конец уже набранного текста
+  const [editing, setEditing] = useState(!!autoFocus);
   const [sel, setSel] = useState<{ start: number; end: number } | undefined>(() =>
     autoFocus ? { start: text.length, end: text.length } : undefined
   );
+  const lines = useRef<Line[]>([]);
   const save = useDebouncedCallback((t: string) => onChange({ text: t } satisfies BlockData['text']));
+
+  // история для «↶»: снимок текста, если между правками была пауза
+  const history = useRef<string[]>([]);
+  const lastSnap = useRef(0);
+  const remember = (prev: string) => {
+    const now = Date.now();
+    if (now - lastSnap.current > 700 || !history.current.length) {
+      history.current.push(prev);
+      if (history.current.length > 100) history.current.shift();
+    }
+    lastSnap.current = now;
+  };
+  const undo = useCallback(() => {
+    const prev = history.current.pop();
+    if (prev === undefined) return;
+    setText(prev);
+    save(prev);
+  }, [save]);
+
+  const update = (t: string) => {
+    setText(t);
+    save(t);
+  };
+
+  // чтобы абзац можно было открыть для письма снаружи
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  // где внутри абзаца нажали и стоит ли курсор в самом конце — для прокрутки к курсору
+  const tapY = useRef<number | null>(null);
+  const atEnd = useRef(true);
+  const contentH = useRef(0);
+  const reportCaret = (mode: 'tap' | 'end') => {
+    inputRef.current?.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+      if (mode === 'tap' && tapY.current !== null) onCaret?.(y + Math.min(h, tapY.current + 26));
+      // курсор в конце: низ самого текста (у последнего абзаца поле выше текста)
+      else onCaret?.(y + Math.min(h, contentH.current || h));
+    });
+  };
+  useEffect(() => {
+    focusers.set(block.id, () => {
+      if (inputRef.current) inputRef.current.focus();
+      else {
+        setSel({ start: text.length, end: text.length });
+        setEditing(true);
+      }
+    });
+    return () => {
+      focusers.delete(block.id);
+    };
+  }, [block.id, text.length]);
+
+  if (!editing) {
+    return (
+      <Pressable
+        onPress={(e) => {
+          tapY.current = e.nativeEvent.locationY;
+          const pos = offsetAt(lines.current, e.nativeEvent.locationX, e.nativeEvent.locationY, text.length);
+          setSel({ start: pos, end: pos });
+          setEditing(true);
+        }}>
+        <Text
+          onTextLayout={(e) => {
+            lines.current = e.nativeEvent.lines;
+          }}
+          style={TEXT_STYLE}>
+          {text}
+        </Text>
+        {/* последний абзац тянется вниз: нажал на пустое место — пишешь */}
+        {isLast ? <View style={{ minHeight: 260 }} /> : null}
+      </Pressable>
+    );
+  }
+
   return (
     <TextInput
-      onFocus={onFocus}
+      ref={inputRef}
+      onFocus={() => {
+        setTimeout(() => reportCaret(tapY.current !== null ? 'tap' : 'end'), 60);
+        setUndoTarget(undo);
+        onFocus?.();
+      }}
+      onBlur={() => {
+        clearUndoTarget(undo);
+        setEditing(false);
+        if (!text.trim()) onEmptyBlur?.();
+      }}
       multiline
-      autoFocus={autoFocus}
+      scrollEnabled={false}
+      autoFocus
       value={text}
       onChangeText={(t) => {
+        remember(text);
         // вставили ссылку (добавилось сразу много символов) — убираем её из текста и делаем карточку
         if (onPasteLink && t.length - text.length > 6) {
           const url = extractUrl(t);
           if (url && !text.includes(url)) {
-            const cleaned = t.replace(url, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trimEnd();
-            setText(cleaned);
-            save(cleaned);
+            update(t.replace(url, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trimEnd());
             onPasteLink(url);
             return;
           }
         }
-        setText(t);
-        save(t);
+        update(t);
       }}
       selection={sel}
-      onSelectionChange={() => sel && setSel(undefined)}
-      placeholder="Текст"
-      placeholderTextColor={PAPER.line}
-      style={{ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4 }}
+      onSelectionChange={(e) => {
+        if (sel) setSel(undefined);
+        atEnd.current = e.nativeEvent.selection.end >= text.length;
+      }}
+      onContentSizeChange={(e) => {
+        contentH.current = e.nativeEvent.contentSize.height;
+        // пишешь в конце и текст растёт вниз — следим, чтобы строка не ушла под клавиатуру
+        if (atEnd.current) {
+          tapY.current = null;
+          reportCaret('end');
+        }
+      }}
+      style={[TEXT_STYLE, isLast && { minHeight: 260, textAlignVertical: 'top' }]}
     />
   );
 }
@@ -144,6 +293,7 @@ function StickerBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
       <TextInput
         onFocus={onFocus}
         multiline
+        scrollEnabled={false}
         autoFocus={autoFocus}
         value={text}
         onChangeText={(t) => {
@@ -380,6 +530,7 @@ function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
       <TextInput
         onFocus={onFocus}
         multiline
+        scrollEnabled={false}
         autoFocus={autoFocus}
         value={code}
         onChangeText={(t) => {
