@@ -297,8 +297,13 @@ export default function MapScreen() {
     },
   });
 
+  // касание — это когда палец почти не сдвинулся. Без этого два быстрых свайпа
+  // принимались за двойное касание и масштаб сбрасывался
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
+    maxDistance: 12,
+    maxDuration: 250,
+    maxDelay: 300,
     onActivate: () => {
       scale.set(withTiming(fit));
       savedScale.set(fit);
@@ -309,6 +314,7 @@ export default function MapScreen() {
   // одиночное нажатие — выделить заметку
   const tap = useTapGesture({
     runOnJS: true,
+    maxDistance: 12,
     onActivate: (e) => {
       hapticTap();
       setSelected(hitTest(e.x, e.y)?.id ?? null);
