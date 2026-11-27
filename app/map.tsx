@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { PixelRatio, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Animated, {
@@ -32,6 +32,13 @@ const KIND_LABEL = { section: 'Раздел', folder: 'Папка', page: 'За�
 const HOLD_MS = 280;
 // запас пробки вокруг заметок, куда их можно утащить
 const BOARD_EXTRA = 320;
+// Android рисует SVG одной картинкой размером с доску; больше ~100 МБ — приложение падает.
+// Держим картинку не больше 16 млн точек (~64 МБ) — большую доску рисуем мельче и растягиваем
+const MAX_BOARD_PIXELS = 16_000_000;
+function boardRenderScale(w: number, h: number) {
+  const d = PixelRatio.get();
+  return Math.min(1, Math.sqrt(MAX_BOARD_PIXELS / (w * h * d * d)));
+}
 
 // «Доска детектива»: всё содержимое блокнота заметками на пробке, связи — нитками.
 // Щипок — масштаб, палец — двигать доску, зажать заметку — перетащить её,
@@ -421,6 +428,7 @@ export default function MapScreen() {
   }
 
   const b = layout?.board;
+  const rs = b ? boardRenderScale(b.width, b.height) : 1;
   return (
     <View style={{ flex: 1, backgroundColor: cork() }}>
       <GestureDetector gesture={gesture}>
@@ -440,7 +448,12 @@ export default function MapScreen() {
                 },
                 style,
               ]}>
-              <Svg width={b.width} height={b.height} viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
+              {/* rs < 1 — доска слишком большая для одной картинки: рисуем мельче и растягиваем обратно */}
+              <Svg
+                width={b.width * rs}
+                height={b.height * rs}
+                viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}
+                style={rs < 1 ? { transform: [{ scale: 1 / rs }], transformOrigin: '0 0' } : undefined}>
                 <CorkSpeckles b={b} />
                 {graph.edges.map((e, i) =>
                   lifted && (e.a === lifted || e.b === lifted) ? null : (

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { GrowingTextInput } from '../GrowingTextInput';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -54,7 +54,8 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
             hapticTap();
             setOpen(true);
           }}
-          onLongPress={draw}
+          // телефон: удержание — рисовать; ПК: правый клик открывает меню блока, рисовать — в открытом фото
+          onLongPress={Platform.OS === 'web' ? undefined : draw}
           delayLongPress={350}
           scaleTo={0.98}
           style={{ width: '100%', aspectRatio: shownRatio, borderRadius: 4, overflow: 'hidden' }}

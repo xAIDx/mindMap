@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { Block } from '../db/blocks';
 import { PAPER } from '../constants/palette';
 
@@ -40,8 +41,28 @@ export function BlockView({
   onCaret,
 }: Props) {
   const p = { block, autoFocus, onChange, onFocus };
+
+  // ПК: правый клик по блоку (фото, ссылка, стикер…) — то же меню, что ⋮.
+  // По полю ввода внутри блока — обычное меню браузера «Копировать / Вставить»
+  const boxRef = useRef<HTMLElement | null>(null);
+  const menuRef = useRef(onMenu);
+  useEffect(() => {
+    menuRef.current = onMenu;
+  });
+  useEffect(() => {
+    const el = boxRef.current;
+    if (Platform.OS !== 'web' || block.type === 'text' || !el?.addEventListener) return;
+    const onContext = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('textarea, input')) return;
+      e.preventDefault();
+      menuRef.current();
+    };
+    el.addEventListener('contextmenu', onContext);
+    return () => el.removeEventListener('contextmenu', onContext);
+  }, [block.type]);
+
   return (
-    <View className="flex-row items-start">
+    <View ref={boxRef as never} className="flex-row items-start">
       <View className="flex-1">
         {block.type === 'text' && (
           <TextBlock {...p} onPasteLink={onPasteLink} onEmptyBlur={onEmptyBlur} isLast={isLast} onCaret={onCaret} />
