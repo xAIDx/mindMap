@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { GrowingTextInput } from '../GrowingTextInput';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Block, parseBlock } from '../../db/blocks';
@@ -61,7 +62,7 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
           {/* у очень высоких фото карточка обрезана — тогда отметки показываем только на весь экран */}
           {shownRatio === ratio ? <MarksOverlay marks={marks} width={size.w} height={size.h} /> : null}
         </View>
-        <TextInput
+        <GrowingTextInput
           value={caption}
           onChangeText={(t) => {
             setCaption(t);

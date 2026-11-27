@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 // Бумажная палитра: фон карточки + цвет текста на нём.
 // Две версии — дневная бумага и «ночная бумага» (тёмная тема)
 const LIGHT = {
@@ -49,7 +50,7 @@ export const FONT = {
 // Стиль рукописного текста. У Caveat длинные хвостики букв (д, у, р),
 // поэтому высота строки больше обычной — иначе Android их обрезает
 export function hand(size: number, medium = false) {
-  return {
+  const base = {
     fontFamily: medium ? FONT.handMedium : FONT.hand,
     fontSize: size,
     lineHeight: Math.round(size * 1.45),
@@ -59,6 +60,18 @@ export function hand(size: number, medium = false) {
     // буквы Caveat наклонены и вылезают вправо за свою ширину — Android их срезает
     paddingLeft: Math.round(size * 0.06),
     paddingRight: Math.round(size * 0.2),
+  } as const;
+  if (Platform.OS !== 'web') return base;
+  // ПК (браузер): однострочный текст обрезается по рамке ещё жёстче — хвостики «р», «у», «з» пропадают.
+  // Делаем рамку выше (больше отступ внутри), а лишнее убираем отступом снаружи — раскладка та же
+  const extraTop = Math.round(size * 0.12);
+  const extraBottom = Math.round(size * 0.25);
+  return {
+    ...base,
+    paddingTop: base.paddingTop + extraTop,
+    paddingBottom: base.paddingBottom + extraBottom,
+    marginTop: -extraTop,
+    marginBottom: -extraBottom,
   } as const;
 }
 

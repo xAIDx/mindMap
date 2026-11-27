@@ -35,7 +35,7 @@ export default function TagScreen() {
       <FlatList
         data={pages}
         keyExtractor={(p) => String(p.id)}
-        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40, width: '100%', maxWidth: 1000, alignSelf: 'center' }}
         ListHeaderComponent={
           pages.length ? (
             <Text style={{ color: PAPER.inkSoft, fontSize: 13 }}>{recordsLabel(pages.length)} из всех папок</Text>

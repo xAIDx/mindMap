@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { GrowingTextInput } from '../GrowingTextInput';
 import { Image } from 'expo-image';
 import { Block, BlockData, ChecklistItem, parseBlock } from '../../db/blocks';
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
@@ -55,7 +56,7 @@ export function StickerBlock({ block, autoFocus, onChange, onFocus }: InnerProps
 
   return (
     <View className="rounded-xl p-3" style={{ backgroundColor: color, transform: [{ rotate }], ...PAPER_SHADOW }}>
-      <TextInput
+      <GrowingTextInput
         onFocus={onFocus}
         multiline
         scrollEnabled={false}

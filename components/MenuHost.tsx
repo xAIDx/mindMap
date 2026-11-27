@@ -38,7 +38,15 @@ export function MenuHost() {
         {req ? (
           <Pressable
             onPress={() => {}}
-            style={{ backgroundColor: PAPER.bg, borderRadius: 22, padding: 18, width: '100%', maxWidth: 560, alignSelf: 'center', ...PAPER_SHADOW }}>
+            style={{
+              backgroundColor: PAPER.bg,
+              borderRadius: 22,
+              padding: 18,
+              width: '100%',
+              maxWidth: 560,
+              alignSelf: 'center',
+              ...PAPER_SHADOW,
+            }}>
             <Text style={{ color: PAPER.ink, ...hand(30) }} numberOfLines={2}>
               {req.title}
             </Text>
@@ -67,10 +75,15 @@ export function MenuHost() {
                     borderWidth: 1,
                     borderColor: a.destructive ? '#F0997B' : PAPER.line,
                   }}>
-                  <Text style={{ color: a.destructive ? '#993C1D' : PAPER.ink, fontSize: 16 }}>{a.label}</Text>
+                  <Text style={{ color: a.destructive ? '#993C1D' : PAPER.ink, fontSize: 16 }}>
+                    {a.label}
+                    {a.hint ? <Text style={{ color: PAPER.inkSoft }}> {a.hint} </Text> : null}
+                  </Text>
                 </PressableScale>
               ))}
-              <Pressable onPress={close} style={{ height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable
+                onPress={close}
+                style={{ height: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: PAPER.inkSoft }}>Отмена</Text>
               </Pressable>
             </View>

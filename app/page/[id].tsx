@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Text, TextInput, View } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -122,7 +122,8 @@ export default function PageScreen() {
             ref={scrollRef}
             style={{ flex: 1 }}
             scrollEnabled={!dragging}
-            keyboardDismissMode="on-drag"
+            // на ПК «прятать клавиатуру при прокрутке» снимает курсор с поля при любой прокрутке — там выключаем
+            keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
             // на ПК колонка текста не шире 860 — длинные строки читать тяжело
             contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120, width: '100%', maxWidth: 860, alignSelf: 'center' }}>

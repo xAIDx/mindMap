@@ -124,7 +124,7 @@ export default function Home() {
 
   return (
     <PaperBackground dots>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 110 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 110, width: '100%', maxWidth: 1100, alignSelf: 'center' }}>
         {/* Поиск */}
         <View
           style={{

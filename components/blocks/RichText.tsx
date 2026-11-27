@@ -1,5 +1,5 @@
-import { useMemo, useRef } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useMemo, useRef, type ReactNode } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { hand, PAPER } from '../../constants/palette';
 import { parseRich, type Inline, type RichLine } from '../../lib/richText';
@@ -11,6 +11,9 @@ type Props = {
   onTap: (pos: number, y: number) => void;
   /** нажали на [[ссылку]] */
   onLink?: (title: string) => void;
+  /** ПК: строка с курсором — вместо неё рисуем поле ввода (редактирование «как в Obsidian») */
+  active?: number | null;
+  renderActive?: (index: number) => ReactNode;
 };
 
 type TextLayoutLine = { x: number; y: number; width: number; height: number; text: string };
@@ -19,13 +22,25 @@ type TextLayoutLine = { x: number; y: number; width: number; height: number; tex
 const ITEM_INDENT = 36;
 
 // Красивый показ текста записи (только чтение). По нажатию — курсор туда, куда нажали
-export function RichText({ text, baseStyle, onTap, onLink }: Props) {
+export function RichText({ text, baseStyle, onTap, onLink, active, renderActive }: Props) {
   const lines = useMemo(() => parseRich(text), [text]);
   return (
     <View style={{ paddingVertical: 4 }}>
-      {lines.map((line, i) => (
-        <RichRow key={i} line={line} first={i === 0} baseStyle={baseStyle} onTap={onTap} onLink={onLink} />
-      ))}
+      {lines.map((line, i) =>
+        i === active && renderActive ? (
+          // строка с курсором: поле ввода с тем же отступом, что и у оформленной строки
+          <View
+            key={i}
+            style={{
+              marginLeft: 'indent' in line && line.indent ? ITEM_INDENT : 0,
+              marginTop: (line.kind === 'numbered' || line.kind === 'heading') && i > 0 ? 12 : 0,
+            }}>
+            {renderActive(i)}
+          </View>
+        ) : (
+          <RichRow key={i} line={line} first={i === 0} baseStyle={baseStyle} onTap={onTap} onLink={onLink} />
+        )
+      )}
     </View>
   );
 }
@@ -61,24 +76,47 @@ function RichRow({
     return m;
   }, [line]);
   const rowY = useRef(0);
+  const bodyRef = useRef<HTMLElement | null>(null);
+
+  // ПК: браузер сам знает, какая буква под мышью (caretRangeFromPoint) — это точнее, чем считать по строкам
+  const webPos = (ev: { clientX?: number; clientY?: number; pageX?: number; pageY?: number }) => {
+    const el = bodyRef.current;
+    const x = ev.clientX ?? ev.pageX;
+    const y = ev.clientY ?? ev.pageY;
+    if (!el || x == null || y == null || !document.caretRangeFromPoint) return null;
+    const r = document.caretRangeFromPoint(x, y);
+    if (!r || !el.contains(r.startContainer)) return null;
+    // номер буквы среди всего нарисованного текста строки
+    let n = 0;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (t === r.startContainer) return n + r.startOffset;
+      n += t.textContent?.length ?? 0;
+    }
+    return null;
+  };
 
   // нажали на сам текст — ищем букву; нажали рядом (на кружок, на поле) — в конец строки
-  const tapText = (x: number, y: number) => {
-    const pos = offsetIn(layout.current, x, y, map.length - 1);
-    onTap(map[pos] ?? line.end, rowY.current + y);
+  const tapText = (x: number, y: number, native?: object) => {
+    const fromWeb = Platform.OS === 'web' && native ? webPos(native) : null;
+    const pos = fromWeb ?? offsetIn(layout.current, x, y, map.length - 1);
+    onTap(map[Math.min(pos, map.length - 1)] ?? line.end, rowY.current + y);
   };
   const tapRow = () => onTap(line.end, rowY.current);
 
   const body =
     line.kind === 'blank' ? null : (
       <Text
+        ref={bodyRef as never}
         onTextLayout={(e) => {
           layout.current = e.nativeEvent.lines;
         }}
-        onPress={(e) => tapText(e.nativeEvent.locationX, e.nativeEvent.locationY)}
+        onPress={(e) => tapText(e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent)}
         style={[
           baseStyle,
           { paddingVertical: 0, flex: 1 },
+          // ПК: над текстом курсор-«палочка», как в редакторе, а не «рука»
+          Platform.OS === 'web' && ({ cursor: 'text' } as object),
           line.kind === 'numbered' && { fontWeight: '700' },
           // # заголовок — рукописный, крупный
           line.kind === 'heading' && {
@@ -102,10 +140,13 @@ function RichRow({
       onLayout={(e) => {
         rowY.current = e.nativeEvent.layout.y;
       }}
-      style={{
-        marginLeft: indent,
-        marginTop: (line.kind === 'numbered' || line.kind === 'heading') && !first ? 12 : 0,
-      }}>
+      style={[
+        {
+          marginLeft: indent,
+          marginTop: (line.kind === 'numbered' || line.kind === 'heading') && !first ? 12 : 0,
+        },
+        Platform.OS === 'web' && ({ cursor: 'text' } as object),
+      ]}>
       {line.kind === 'blank' ? (
         <View style={{ height: 10 }} />
       ) : line.kind === 'numbered' ? (

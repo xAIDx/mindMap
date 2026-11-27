@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Animated, {
@@ -316,6 +316,30 @@ export default function MapScreen() {
   });
   const gesture = useSimultaneousGestures(pinch, pan, doubleTap, tap);
 
+  // ПК: колёсико мыши — масштаб вокруг курсора (щипка у мыши нет)
+  const boardRef = useRef<HTMLElement | null>(null); // на ПК это обычный элемент страницы
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = boardRef.current;
+    if (!el?.addEventListener) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const fx = e.clientX - r.left - r.width / 2;
+      const fy = e.clientY - r.top - r.height / 2;
+      const s0 = scale.get();
+      const s1 = Math.max(fit * 0.5, Math.min(4, s0 * Math.exp(-e.deltaY * 0.0015)));
+      const ds = s1 / s0;
+      // точка под курсором остаётся под курсором
+      tx.set(fx - (fx - tx.get()) * ds);
+      ty.set(fy - (fy - ty.get()) * ds);
+      scale.set(s1);
+      savedScale.set(s1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [fit, scale, savedScale, tx, ty, graph]);
+
   const style = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: scale.get() }],
   }));
@@ -395,6 +419,7 @@ export default function MapScreen() {
     <View style={{ flex: 1, backgroundColor: cork() }}>
       <GestureDetector gesture={gesture}>
         <View
+          ref={boardRef as never}
           style={{ flex: 1, overflow: 'hidden' }}
           onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
           {b && pos && graph ? (
@@ -505,7 +530,7 @@ export default function MapScreen() {
           </>
         ) : (
           <Text style={{ color: PAPER.inkSoft, fontSize: 13, flex: 1, textAlign: 'center' }}>
-            Нажми на заметку · зажми — перетащить · двойное нажатие — вписать
+            {Platform.OS === 'web' ? 'Нажми на заметку · зажми — перетащить · колёсико — масштаб · двойной клик — вписать' : 'Нажми на заметку · зажми — перетащить · двойное нажатие — вписать'}
           </Text>
         )}
       </View>

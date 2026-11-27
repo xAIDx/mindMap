@@ -33,14 +33,22 @@ export function openPageMenu(db: SQLiteDatabase, page: Page, opts: { onMove?: ()
     },
   ];
   if (opts.onMove) actions.push({ label: 'Переместить в другую папку', onPress: opts.onMove });
-  actions.push({ label: 'Поделиться как Markdown (.md)', onPress: () => shareAsMarkdown(db, page.id) });
+  actions.push({
+    label: 'Поделиться',
+    hint: '(.md)',
+    onPress: () => shareAsMarkdown(db, page.id),
+  });
   actions.push({
     label: 'В корзину',
     destructive: true,
     onPress: async () => {
       playSound('rustle');
       await trashPage(db, page.id);
-      showToast({ message: 'Запись в корзине', actionLabel: 'Вернуть', onAction: () => restorePage(db, page.id) });
+      showToast({
+        message: 'Запись в корзине',
+        actionLabel: 'Вернуть',
+        onAction: () => restorePage(db, page.id),
+      });
     },
   });
   showMenu({ title: page.title || 'Без названия', actions });

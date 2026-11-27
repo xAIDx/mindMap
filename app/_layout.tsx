@@ -1,7 +1,7 @@
 import '../global.css';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { AppState } from 'react-native';
+import { AppState, Platform, Text } from 'react-native';
 import { refreshWidget } from '../widget/refresh';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack } from 'expo-router';
@@ -19,7 +19,7 @@ import { purgeTrash, TRASH_DAYS } from '../db/pages';
 import { autoBackupIfDue } from '../lib/autoBackup';
 import { startAutoSync } from '../lib/sync/auto';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
-import { FONT, PAPER } from '../constants/palette';
+import { FONT, hand, PAPER } from '../constants/palette';
 import { getThemeVersion, parseThemeMode, setThemeMode, subscribeTheme } from '../lib/theme';
 import { setLockEnabled } from '../lib/lock';
 import { LockGate } from '../components/LockGate';
@@ -109,6 +109,16 @@ function AppShell() {
           headerShadowVisible: false,
           headerTintColor: PAPER.ink,
           headerTitleStyle: { fontFamily: FONT.hand, fontSize: 28 },
+          // ПК: свой заголовок с запасом под хвостики букв (иначе «mindMap» без хвоста у «p»)
+          ...(Platform.OS === 'web'
+            ? {
+                headerTitle: ({ children }: { children: string }) => (
+                  <Text numberOfLines={1} style={{ color: PAPER.ink, ...hand(28) }}>
+                    {children}
+                  </Text>
+                ),
+              }
+            : null),
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: PAPER.bg },
           headerRight: () => <HeaderMenuButton />,

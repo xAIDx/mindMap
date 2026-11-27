@@ -73,7 +73,7 @@ export default function TrashScreen() {
       <FlatList
         data={rows}
         keyExtractor={(r) => String(r.id)}
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}
+        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40, width: '100%', maxWidth: 860, alignSelf: 'center' }}
         ListHeaderComponent={
           rows.length ? (
             <Text style={{ color: PAPER.inkSoft, fontSize: 13, marginBottom: 4 }}>

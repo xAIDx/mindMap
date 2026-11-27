@@ -150,7 +150,7 @@ export default function FolderScreen() {
       <FlatList
         data={pages}
         keyExtractor={(p) => String(p.id)}
-        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 110 }}
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 110, width: '100%', maxWidth: 1000, alignSelf: 'center' }}
         renderItem={({ item, index }) => (
           <Animated.View entering={FadeInDown.delay(index * 30).duration(220)}>
             <PageCard

@@ -171,7 +171,7 @@ export function SectionsDrawer({ onClose }: Props) {
 
         {sections.length > 0 ? (
           <Text className="ml-1 mt-3 text-xs" style={{ color: PAPER.inkSoft }}>
-            Удерживай вкладку, чтобы изменить или удалить
+            {Platform.OS === 'web' ? 'Правый клик по вкладке — изменить или удалить' : 'Удерживай вкладку, чтобы изменить или удалить'}
           </Text>
         ) : null}
       </ScrollView>

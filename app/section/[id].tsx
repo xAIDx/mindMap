@@ -65,7 +65,7 @@ export default function SectionScreen() {
 
   return (
     <PaperBackground>
-      <Text className="px-4 pb-2 text-sm" style={{ color: PAPER.inkSoft }}>
+      <Text className="px-4 pb-2 text-sm" style={{ color: PAPER.inkSoft, width: '100%', maxWidth: 860, alignSelf: 'center' }}>
         {foldersLabel(folders.length)} · {recordsLabel(totalPages)}
       </Text>
 
@@ -74,7 +74,7 @@ export default function SectionScreen() {
         keyExtractor={(f) => String(f.id)}
         numColumns={2}
         columnWrapperStyle={{ gap: 12 }}
-        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 14, paddingBottom: 100 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 14, paddingBottom: 100, width: '100%', maxWidth: 860, alignSelf: 'center' }}
         renderItem={({ item, index }) => (
           <Animated.View style={{ flex: 1 }} entering={FadeInDown.delay(index * 40).duration(250)}>
             <FolderCard

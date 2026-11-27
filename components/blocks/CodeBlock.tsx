@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { GrowingTextInput } from '../GrowingTextInput';
 import { Check, Copy, Play, Square } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BlockData, parseBlock } from '../../db/blocks';
@@ -94,7 +95,7 @@ export function CodeBlock({ block, autoFocus, onChange, onFocus }: InnerProps) {
       </View>
 
       {editing ? (
-        <TextInput
+        <GrowingTextInput
           onFocus={onFocus}
           onBlur={() => {
             if (code.trim()) setEditing(false);

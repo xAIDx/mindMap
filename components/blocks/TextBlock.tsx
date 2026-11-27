@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
+import { GrowingTextInput } from '../GrowingTextInput';
 import { BlockData, parseBlock } from '../../db/blocks';
 import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import { PAPER } from '../../constants/palette';
@@ -21,6 +22,7 @@ export function focusBlock(id: number) {
 // функция, а не константа: цвет берётся из текущей темы
 const textStyle = () => ({ color: PAPER.ink, fontSize: 17, lineHeight: 25, paddingVertical: 4, paddingRight: 4 }) as const;
 
+// (ПК-версия этого блока — в TextBlock.web.tsx: там редактирование «как в Obsidian»)
 // Текст: по умолчанию просто текст (страница свободно листается),
 // нажал на абзац — он становится полем ввода с курсором там, куда нажал
 type Line = { x: number; y: number; width: number; height: number; text: string };
@@ -164,7 +166,7 @@ export function TextBlock({
   }
 
   return (
-    <TextInput
+    <GrowingTextInput
       ref={inputRef}
       onFocus={() => {
         setTimeout(() => reportCaret(tapY.current !== null ? 'tap' : 'end'), 60);
