@@ -24,3 +24,8 @@ android
 .env.local
 
 Claude outputs/
+
+# ПК-версия: веб-сборка и готовые .exe собираются заново командой npm run desktop:build
+desktop/app/
+desktop/dist/
+desktop/node_modules/

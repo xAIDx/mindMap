@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFolder, deleteFolder, Folder, getSections, updateFolder } from '../db/folders';
 import { useLiveQuery } from '../db/useLiveQuery';
 import { getTrashCount } from '../db/pages';
-import { ArchiveRestore, Trash2, Waypoints } from 'lucide-react-native';
+import { ArchiveRestore, Cloud, Trash2, Waypoints } from 'lucide-react-native';
 import { setSetting } from '../db/settings';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { coverPattern } from '../lib/cover';
@@ -65,7 +65,7 @@ export function SectionsDrawer({ onClose }: Props) {
     setTimeout(() => setThemeMode(m), 120);
   };
 
-  const go = (path: '/trash' | '/backup' | '/map') => {
+  const go = (path: '/trash' | '/backup' | '/map' | '/sync') => {
     hapticTap();
     onClose();
     router.push(path);
@@ -185,10 +185,17 @@ export function SectionsDrawer({ onClose }: Props) {
         <Waypoints size={20} color={PAPER.inkSoft} />
         <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Карта связей</Text>
       </Pressable>
-      <Pressable onPress={() => go('/backup')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
-        <ArchiveRestore size={20} color={PAPER.inkSoft} />
-        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Резервная копия</Text>
+      <Pressable onPress={() => go('/sync')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
+        <Cloud size={20} color={PAPER.inkSoft} />
+        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Синхронизация</Text>
       </Pressable>
+      {/* резервная копия в файл — только на телефоне (на ПК записи и так на сервере) */}
+      {Platform.OS !== 'web' ? (
+        <Pressable onPress={() => go('/backup')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
+          <ArchiveRestore size={20} color={PAPER.inkSoft} />
+          <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Резервная копия</Text>
+        </Pressable>
+      ) : null}
 
       <View className="mx-5 flex-row items-center border-t py-3" style={{ borderColor: PAPER.line, gap: 12 }}>
         <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Тема</Text>
@@ -206,21 +213,24 @@ export function SectionsDrawer({ onClose }: Props) {
         </View>
       </View>
 
-      <Pressable
-        onPress={toggleLock}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: lock }}
-        className="mx-5 flex-row items-center justify-between py-3">
-        <Text style={{ color: PAPER.inkSoft }}>Замок (отпечаток)</Text>
-        <View
-          className="h-6 w-11 justify-center rounded-full px-0.5"
-          style={{ backgroundColor: lock ? PAPER.ink : PAPER.line }}>
+      {/* замок по отпечатку — только на телефоне */}
+      {Platform.OS !== 'web' ? (
+        <Pressable
+          onPress={toggleLock}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: lock }}
+          className="mx-5 flex-row items-center justify-between py-3">
+          <Text style={{ color: PAPER.inkSoft }}>Замок (отпечаток)</Text>
           <View
-            className="h-5 w-5 rounded-full"
-            style={{ backgroundColor: PAPER.bg, alignSelf: lock ? 'flex-end' : 'flex-start' }}
-          />
-        </View>
-      </Pressable>
+            className="h-6 w-11 justify-center rounded-full px-0.5"
+            style={{ backgroundColor: lock ? PAPER.ink : PAPER.line }}>
+            <View
+              className="h-5 w-5 rounded-full"
+              style={{ backgroundColor: PAPER.bg, alignSelf: lock ? 'flex-end' : 'flex-start' }}
+            />
+          </View>
+        </Pressable>
+      ) : null}
 
       <Pressable
         onPress={toggleSound}

@@ -1,3 +1,11 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ПК-версия: без чёрной рамки браузера вокруг поля, в которое пишешь (на телефоне эти правила не действуют) */
+@layer base {
+  input:focus,
+  textarea:focus {
+    outline: none;
+  }
+}

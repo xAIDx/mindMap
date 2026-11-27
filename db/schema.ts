@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { setupFts } from './search';
+import { setupSyncTracking } from './syncTracking';
 
 export async function migrate(db: SQLiteDatabase) {
   await db.execAsync(`
@@ -94,5 +95,12 @@ export async function migrate(db: SQLiteDatabase) {
       console.warn('FTS5 не включился', e);
     }
     await db.execAsync('PRAGMA user_version = 4;');
+  }
+
+  if (version < 5) {
+    // синхронизация телефон ↔ ПК: у каждой строки появляется общий для всех устройств uid,
+    // а каждое изменение записывается в «исходящие» (sync_outbox)
+    await setupSyncTracking(db);
+    await db.execAsync('PRAGMA user_version = 5;');
   }
 }

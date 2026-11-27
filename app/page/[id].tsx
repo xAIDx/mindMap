@@ -124,7 +124,8 @@ export default function PageScreen() {
             scrollEnabled={!dragging}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120 }}>
+            // на ПК колонка текста не шире 860 — длинные строки читать тяжело
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120, width: '100%', maxWidth: 860, alignSelf: 'center' }}>
             {/* заголовок записи */}
             <TextInput
               value={title}

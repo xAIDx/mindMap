@@ -82,7 +82,8 @@ function DialogBody({
     <Pressable className="flex-1 items-center justify-center bg-black/40 p-6" onPress={onCancel}>
       <Pressable
         className="w-full rounded-2xl p-5"
-        style={{ backgroundColor: PAPER.bg, borderWidth: 1, borderColor: PAPER.line }}
+        // maxWidth — чтобы на широком экране ПК окно не растягивалось (телефон уже 560)
+        style={{ backgroundColor: PAPER.bg, borderWidth: 1, borderColor: PAPER.line, maxWidth: 560 }}
         onPress={() => {}}>
         <Text className="mb-3" style={{ color: PAPER.ink, ...hand(28) }}>
           {title}

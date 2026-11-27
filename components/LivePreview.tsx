@@ -1,5 +1,5 @@
-import { Component, type ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { Component, createElement, type ReactNode } from 'react';
+import { Platform, Text, View } from 'react-native';
 import { PAPER } from '../constants/palette';
 import { langOf } from '../lib/highlight';
 
@@ -16,6 +16,18 @@ export function LivePreview({ code, lang, height = 260, fill = false }: Props) {
 }
 
 function PreviewWebView({ html, height }: { html: string; height?: number }) {
+  // ПК: встроенного браузера-модуля нет, зато есть обычный <iframe> (код изолирован через sandbox)
+  if (Platform.OS === 'web') {
+    return (
+      <View style={{ height, flex: height === undefined ? 1 : undefined, backgroundColor: PAPER.card }}>
+        {createElement('iframe', {
+          srcDoc: html,
+          sandbox: 'allow-scripts',
+          style: { border: 0, width: '100%', height: '100%', background: 'transparent' },
+        })}
+      </View>
+    );
+  }
   // модуль подключаем лениво: в старой сборке его нет, тогда сработает PreviewBoundary
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { WebView } = require('react-native-webview') as typeof import('react-native-webview');

@@ -4,7 +4,12 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    ignores: ['dist/*', 'desktop/app/*', 'desktop/dist/*', 'desktop/node_modules/*'],
+  },
+  {
+    // desktop/main.js — это Node.js (Electron), там свои глобальные переменные
+    files: ['desktop/**/*.js'],
+    languageOptions: { globals: { __dirname: 'readonly', require: 'readonly', process: 'readonly' } },
   },
   {
     rules: {

@@ -1,6 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
+import { shareTextFile } from './shareFile';
 import { getBlocks, parseBlock, type Block } from '../db/blocks';
 import { getPage } from '../db/pages';
 import { getPageTags } from '../db/tags';
@@ -50,9 +49,5 @@ export async function shareAsMarkdown(db: SQLiteDatabase, pageId: number) {
   const md = pageToMarkdown(page.title, tags.map((t) => t.name), blocks);
   // в имени файла убираем символы, которые нельзя в названиях файлов
   const name = (page.title || 'запись').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'запись';
-  const file = new File(Paths.cache, `${name}.md`);
-  if (file.exists) file.delete();
-  file.create();
-  file.write(md);
-  await Sharing.shareAsync(file.uri, { mimeType: 'text/markdown', dialogTitle: 'Поделиться записью', UTI: 'net.daringfireball.markdown' });
+  await shareTextFile(`${name}.md`, md, 'text/markdown');
 }

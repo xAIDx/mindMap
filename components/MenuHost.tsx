@@ -38,7 +38,7 @@ export function MenuHost() {
         {req ? (
           <Pressable
             onPress={() => {}}
-            style={{ backgroundColor: PAPER.bg, borderRadius: 22, padding: 18, ...PAPER_SHADOW }}>
+            style={{ backgroundColor: PAPER.bg, borderRadius: 22, padding: 18, width: '100%', maxWidth: 560, alignSelf: 'center', ...PAPER_SHADOW }}>
             <Text style={{ color: PAPER.ink, ...hand(30) }} numberOfLines={2}>
               {req.title}
             </Text>

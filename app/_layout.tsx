@@ -17,6 +17,7 @@ import { PreviewHost } from '../components/PreviewHost';
 import { ToastHost } from '../components/ToastHost';
 import { purgeTrash, TRASH_DAYS } from '../db/pages';
 import { autoBackupIfDue } from '../lib/autoBackup';
+import { startAutoSync } from '../lib/sync/auto';
 import { HeaderMenuButton } from '../components/HeaderMenuButton';
 import { FONT, PAPER } from '../constants/palette';
 import { getThemeVersion, parseThemeMode, setThemeMode, subscribeTheme } from '../lib/theme';
@@ -46,6 +47,8 @@ async function init(db: SQLiteDatabase) {
   purgeTrash(db, TRASH_DAYS).catch(console.warn);
   // автокопия раз в неделю — чуть позже, чтобы не тормозить запуск
   setTimeout(() => autoBackupIfDue(db).catch(console.warn), 8000);
+  // синхронизация с ПК/телефоном (если вошёл в аккаунт)
+  startAutoSync(db);
 }
 
 export default Sentry.wrap(function RootLayout() {
@@ -122,6 +125,7 @@ function AppShell() {
         <Stack.Screen name="tag/[name]" options={{ title: '' }} />
         <Stack.Screen name="backup" options={{ title: 'Резервная копия' }} />
         <Stack.Screen name="map" options={{ title: 'Карта связей' }} />
+        <Stack.Screen name="sync" options={{ title: 'Синхронизация' }} />
       </Stack>
       <SideDrawer />
       <ToastHost />
