@@ -12,7 +12,7 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "e2e": "maestro test .maestro",
-    "update": "eas update --channel preview"
+    "update": "eas update --channel preview --environment preview --platform android"
   },
   "dependencies": {
     "@expo-google-fonts/caveat": "^0.4.2",

@@ -17,18 +17,21 @@ export function PreviewHost() {
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
 
-  // сдвиг маленького окна от правого нижнего угла
+  // сдвиг маленького окна от центра экрана
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
 
-  const w = Math.round(win.width * 0.64);
+  const w = Math.round(win.width * 0.8);
   const h = Math.round(w * 0.75) + HEADER;
-  const bottom = insets.bottom + 100;
-  // насколько далеко окно может уехать влево и вверх
-  const minX = -(win.width - w - 24);
-  const minY = -(win.height - h - bottom - insets.top - 70);
+  // окно стоит по центру; таскать можно в пределах экрана (не заезжая под шапку и системные кнопки)
+  const top = insets.top + 56;
+  const areaH = win.height - top - insets.bottom - 16;
+  const left = (win.width - w) / 2;
+  const startTop = top + (areaH - h) / 2;
+  const maxX = left - 12;
+  const maxY = Math.max(0, (areaH - h) / 2);
 
   const pan = usePanGesture({
     onBegin: () => {
@@ -36,12 +39,15 @@ export function PreviewHost() {
       startY.set(ty.get());
     },
     onUpdate: (e) => {
-      tx.set(Math.min(0, Math.max(minX, startX.get() + e.translationX)));
-      ty.set(Math.min(0, Math.max(minY, startY.get() + e.translationY)));
+      tx.set(Math.min(maxX, Math.max(-maxX, startX.get() + e.translationX)));
+      ty.set(Math.min(maxY, Math.max(-maxY, startY.get() + e.translationY)));
     },
     onDeactivate: () => {
-      // прилипает к левому или правому краю — как «картинка в картинке»
-      tx.set(withSpring(tx.get() < minX / 2 ? minX : 0, { damping: 18 }));
+      // рядом с центром — мягко возвращается точно в центр
+      if (Math.abs(tx.get()) < 40 && Math.abs(ty.get()) < 40) {
+        tx.set(withSpring(0, { damping: 18 }));
+        ty.set(withSpring(0, { damping: 18 }));
+      }
     },
   });
 
@@ -93,7 +99,7 @@ export function PreviewHost() {
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View style={[styles.mini, { width: w, height: h, right: 12, bottom }, miniStyle]}>
+      <Animated.View style={[styles.mini, { width: w, height: h, left, top: startTop }, miniStyle]}>
         {/* таскать можно только за шапку — внутри окна касания достаются анимации */}
         <GestureDetector gesture={pan}>{header}</GestureDetector>
         {body}
