@@ -16,6 +16,7 @@ import { PageCard } from '../../components/PageCard';
 import { PressableScale } from '../../components/PressableScale';
 import { hapticTap, playSound } from '../../lib/feedback';
 import { openPageMenu } from '../../lib/pageActions';
+import { createFromTemplate, TEMPLATES } from '../../lib/templates';
 import { showToast } from '../../lib/toast';
 import { FolderPicker } from '../../components/FolderPicker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -92,6 +93,21 @@ export default function FolderScreen() {
     });
   };
 
+  // «+»: пустая запись или по шаблону (Лайнап, План изучения, Из видео)
+  const newPageMenu = () => {
+    hapticTap();
+    showMenu({
+      title: 'Новая запись',
+      actions: [
+        { label: '📝 Пустая', onPress: async () => openPage(await createPage(db, folderId), true) },
+        ...TEMPLATES.map((t) => ({
+          label: t.label,
+          onPress: async () => openPage(await createFromTemplate(db, folderId, t), true),
+        })),
+      ],
+    });
+  };
+
   const pageMenu = (p: PageRow) => openPageMenu(db, p, { onMove: () => setMoving(p) });
 
   return (
@@ -158,7 +174,7 @@ export default function FolderScreen() {
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel="Новая запись"
-        onPress={async () => openPage(await createPage(db, folderId), true)}
+        onPress={newPageMenu}
         scaleTo={0.9}
         style={{
           position: 'absolute',

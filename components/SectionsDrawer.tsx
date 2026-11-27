@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFolder, deleteFolder, Folder, getSections, updateFolder } from '../db/folders';
 import { useLiveQuery } from '../db/useLiveQuery';
 import { getTrashCount } from '../db/pages';
-import { ArchiveRestore, Trash2 } from 'lucide-react-native';
+import { ArchiveRestore, Trash2, Waypoints } from 'lucide-react-native';
 import { setSetting } from '../db/settings';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { coverPattern } from '../lib/cover';
@@ -65,7 +65,7 @@ export function SectionsDrawer({ onClose }: Props) {
     setTimeout(() => setThemeMode(m), 120);
   };
 
-  const go = (path: '/trash' | '/backup') => {
+  const go = (path: '/trash' | '/backup' | '/map') => {
     hapticTap();
     onClose();
     router.push(path);
@@ -180,6 +180,10 @@ export function SectionsDrawer({ onClose }: Props) {
         <Trash2 size={20} color={PAPER.inkSoft} />
         <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Корзина</Text>
         {trashCount ? <Text style={{ color: PAPER.inkSoft, fontSize: 13 }}>{trashCount}</Text> : null}
+      </Pressable>
+      <Pressable onPress={() => go('/map')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
+        <Waypoints size={20} color={PAPER.inkSoft} />
+        <Text style={{ color: PAPER.inkSoft, flex: 1 }}>Карта связей</Text>
       </Pressable>
       <Pressable onPress={() => go('/backup')} className="mx-5 flex-row items-center py-3" style={{ gap: 12 }}>
         <ArchiveRestore size={20} color={PAPER.inkSoft} />

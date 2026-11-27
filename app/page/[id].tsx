@@ -43,6 +43,7 @@ import { runUndo, setUndoListener } from '../../lib/undo';
 import { PaperBackground } from '../../components/PaperBackground';
 import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
 import { SortableBlocks } from '../../components/SortableBlocks';
+import { Backlinks } from '../../components/Backlinks';
 import { showMenu } from '../../lib/menu';
 import { showToast } from '../../lib/toast';
 
@@ -424,6 +425,9 @@ export default function PageScreen() {
           )}
         />
 
+
+        {/* записи, которые ссылаются сюда через [[Название]] */}
+        {page?.title ? <Backlinks pageId={pageId} title={page.title} /> : null}
 
         {busy ? (
           <Text className="mb-3 text-center text-sm" style={{ color: PAPER.inkSoft }}>

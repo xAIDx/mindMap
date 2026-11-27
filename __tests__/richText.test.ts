@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { continueList, displayText, hasRich, parseRich, sourceOffset } from '../lib/richText';
+import { continueList, displayText, hasRich, linksIn, parseRich, sourceOffset } from '../lib/richText';
 
 const SAMPLE = `1. Закрепить JavaScript (1-2 месяца)
 Это основа. Что подтянуть:
@@ -63,5 +63,19 @@ describe('continueList', () => {
   it('не список — ничего не делаем', () => {
     expect(continueList('текст', 'текст\n')).toBeNull();
     expect(continueList('ab', 'abc')).toBeNull();
+  });
+});
+
+describe('ссылки [[...]]', () => {
+  it('показываются без скобок и указывают в исходник', () => {
+    const text = 'Смотри [[Смоки на B]] и `код`';
+    const [line] = parseRich(text);
+    expect(hasRich(text)).toBe(true);
+    const link = line.kind !== 'blank' ? line.inl.find((s) => s.kind === 'link') : undefined;
+    expect(link?.text).toBe('Смоки на B');
+    expect(text.slice(link!.src, link!.src + link!.text.length)).toBe('Смоки на B');
+  });
+  it('linksIn находит все ссылки', () => {
+    expect(linksIn('a [[Один]] b [[ Два ]] [[]]')).toEqual(['Один', 'Два']);
   });
 });

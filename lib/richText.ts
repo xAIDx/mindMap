@@ -4,10 +4,11 @@
 //   - пункт / • пункт → маркированный список
 //   Практика: ...     → подпись жирным (а «Практика/Важно/Итог» — заметкой на полях)
 //   `код`             → моноширинный кусочек
+//   [[Название]]      → ссылка на другую запись
 // У каждого показанного кусочка помним, откуда он в исходном тексте (src),
 // чтобы по нажатию поставить курсор в нужное место.
 
-export type InlineKind = 'plain' | 'code' | 'label' | 'meta';
+export type InlineKind = 'plain' | 'code' | 'label' | 'meta' | 'link';
 export type Inline = { text: string; src: number; kind: InlineKind };
 
 export type RichLine =
@@ -16,21 +17,23 @@ export type RichLine =
   | { kind: 'para'; start: number; inl: Inline[]; end: number; indent: boolean; callout: boolean }
   | { kind: 'blank'; start: number; end: number; indent: boolean };
 
+const LINK = /\[\[[^\[\]\n]{1,80}\]\]/;
 const NUMBERED = /^(\s*)(\d{1,2})[.)]\s+(.*)$/;
 const BULLET = /^(\s*)[-•*]\s+(.*)$/;
 // «Практика: …» или «Что подтянуть:» — короткая подпись в начале строки
 const LABEL = /^([A-Za-zА-Яа-яЁё][^:\n`]{0,24}):(\s|$)/;
 const CALLOUTS = ['практика', 'важно', 'итог', 'задание', 'задача', 'совет', 'note', 'todo'];
 
-/** разбить кусок текста на обычный текст и `код` */
+/** разбить кусок текста на обычный текст, `код` и [[ссылки]] */
 function splitCode(s: string, src: number): Inline[] {
   const out: Inline[] = [];
-  const re = /`([^`\n]+)`/g;
+  const re = /`([^`\n]+)`|\[\[([^\[\]\n]{1,80})\]\]/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     if (m.index > last) out.push({ text: s.slice(last, m.index), src: src + last, kind: 'plain' });
-    out.push({ text: m[1], src: src + m.index + 1, kind: 'code' });
+    if (m[1] !== undefined) out.push({ text: m[1], src: src + m.index + 1, kind: 'code' });
+    else out.push({ text: m[2], src: src + m.index + 2, kind: 'link' });
     last = m.index + m[0].length;
   }
   if (last < s.length) out.push({ text: s.slice(last), src: src + last, kind: 'plain' });
@@ -107,7 +110,9 @@ export function parseRich(text: string): RichLine[] {
 
 /** есть ли в тексте что оформлять — если нет, показываем как раньше, обычным текстом */
 export function hasRich(text: string): boolean {
-  return text.split('\n').some((l) => NUMBERED.test(l) || BULLET.test(l) || LABEL.test(l) || /`[^`\n]+`/.test(l));
+  return text
+    .split('\n')
+    .some((l) => NUMBERED.test(l) || BULLET.test(l) || LABEL.test(l) || /`[^`\n]+`/.test(l) || LINK.test(l));
 }
 
 /** позиция в исходном тексте по позиции внутри показанной строки */
@@ -152,4 +157,13 @@ export function continueList(prev: string, next: string): { text: string; caret:
   const prefix = num ? `${num[1]}${Number(num[2]) + 1}${num[3]} ` : `${bul![1]}${bul![2]} `;
   const text = next.slice(0, i + 1) + prefix + next.slice(i + 1);
   return { text, caret: i + 1 + prefix.length };
+}
+
+/** все [[ссылки]] в тексте — названия записей */
+export function linksIn(text: string): string[] {
+  const out: string[] = [];
+  const re = /\[\[([^\[\]\n]{1,80})\]\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out.push(m[1].trim());
+  return out;
 }

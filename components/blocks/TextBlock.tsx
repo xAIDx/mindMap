@@ -7,6 +7,8 @@ import { extractUrl } from '../../lib/linkPreview';
 import { clearUndoTarget, setUndoTarget } from '../../lib/undo';
 import { continueList, hasRich } from '../../lib/richText';
 import { RichText } from './RichText';
+import { openLinkedPage } from '../../lib/links';
+import { useSQLiteContext } from 'expo-sqlite';
 
 import type { InnerProps } from './types';
 
@@ -59,6 +61,7 @@ export function TextBlock({
   const [sel, setSel] = useState<{ start: number; end: number } | undefined>(() =>
     autoFocus ? { start: text.length, end: text.length } : undefined
   );
+  const db = useSQLiteContext();
   const lines = useRef<Line[]>([]);
   const save = useDebouncedCallback((t: string) => onChange({ text: t } satisfies BlockData['text']));
 
@@ -119,6 +122,7 @@ export function TextBlock({
           <RichText
             text={text}
             baseStyle={textStyle()}
+            onLink={(title) => openLinkedPage(db, block.page_id, title)}
             onTap={(pos, y) => {
               tapY.current = y;
               setSel({ start: pos, end: pos });

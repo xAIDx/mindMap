@@ -121,6 +121,7 @@ function AppShell() {
         <Stack.Screen name="trash" options={{ title: 'Корзина' }} />
         <Stack.Screen name="tag/[name]" options={{ title: '' }} />
         <Stack.Screen name="backup" options={{ title: 'Резервная копия' }} />
+        <Stack.Screen name="map" options={{ title: 'Карта связей' }} />
       </Stack>
       <SideDrawer />
       <ToastHost />

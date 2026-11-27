@@ -9,6 +9,8 @@ type Props = {
   baseStyle: object;
   /** нажали на текст: позиция курсора в исходном тексте и где по высоте нажали */
   onTap: (pos: number, y: number) => void;
+  /** нажали на [[ссылку]] */
+  onLink?: (title: string) => void;
 };
 
 type TextLayoutLine = { x: number; y: number; width: number; height: number; text: string };
@@ -17,12 +19,12 @@ type TextLayoutLine = { x: number; y: number; width: number; height: number; tex
 const ITEM_INDENT = 36;
 
 // Красивый показ текста записи (только чтение). По нажатию — курсор туда, куда нажали
-export function RichText({ text, baseStyle, onTap }: Props) {
+export function RichText({ text, baseStyle, onTap, onLink }: Props) {
   const lines = useMemo(() => parseRich(text), [text]);
   return (
     <View style={{ paddingVertical: 4 }}>
       {lines.map((line, i) => (
-        <RichRow key={i} line={line} first={i === 0} baseStyle={baseStyle} onTap={onTap} />
+        <RichRow key={i} line={line} first={i === 0} baseStyle={baseStyle} onTap={onTap} onLink={onLink} />
       ))}
     </View>
   );
@@ -33,11 +35,13 @@ function RichRow({
   first,
   baseStyle,
   onTap,
+  onLink,
 }: {
   line: RichLine;
   first: boolean;
   baseStyle: object;
   onTap: Props['onTap'];
+  onLink?: Props['onLink'];
 }) {
   // раскладка строк этого кусочка — чтобы понять, на какую букву нажали
   const layout = useRef<TextLayoutLine[]>([]);
@@ -78,7 +82,7 @@ function RichRow({
           line.kind === 'numbered' && { fontWeight: '700' },
         ]}>
         {line.inl.map((seg, k) => (
-          <Seg key={k} seg={seg} />
+          <Seg key={k} seg={seg} onLink={onLink} />
         ))}
       </Text>
     );
@@ -155,7 +159,17 @@ function RichRow({
   );
 }
 
-function Seg({ seg }: { seg: Inline }) {
+function Seg({ seg, onLink }: { seg: Inline; onLink?: (title: string) => void }) {
+  if (seg.kind === 'link') {
+    // [[Название]] — синяя подчёркнутая ссылка; квадратные скобки не показываем
+    return (
+      <Text
+        onPress={() => onLink?.(seg.text.trim())}
+        style={{ color: '#378ADD', textDecorationLine: 'underline', fontWeight: '600' }}>
+        {seg.text}
+      </Text>
+    );
+  }
   if (seg.kind === 'code') {
     return (
       <Text style={{ fontFamily: 'monospace', fontSize: 14.5, backgroundColor: PAPER.panel, color: PAPER.ink }}>
