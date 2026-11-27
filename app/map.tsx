@@ -2,7 +2,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   GestureDetector,
   usePanGesture,
@@ -16,7 +23,7 @@ import { getGraph } from '../db/graph';
 import { getSetting, setSetting } from '../db/settings';
 import { useScreenQuery } from '../db/useLiveQuery';
 import { bounds, layoutGraph, type GraphEdge, type GraphNode, type Point } from '../lib/graphLayout';
-import { BOARD_KEY, clampToBox, growBox, parsePositions, serializePositions } from '../lib/boardPositions';
+import { BOARD_KEY, growBox, parsePositions, serializePositions } from '../lib/boardPositions';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { hapticSoft, hapticTap, playSound } from '../lib/feedback';
 import { showMenu } from '../lib/menu';
@@ -137,17 +144,80 @@ export default function MapScreen() {
     [db]
   );
 
-  // перетаскивание заметки: держим в ref, чтобы не зависеть от перерисовок
-  const drag = useRef<{ id: string; start: Point; last: Point } | null>(null);
+  // --- перетаскивание заметки ---
+  // Пока тащишь, React доску НЕ перерисовывает: заметка и её нитки едут отдельным слоем
+  // в потоке анимаций (shared values). Доска перерисовывается только дважды —
+  // когда заметка «снялась» и когда ты её отпустил.
+  const dragging = useSharedValue(false); // заметка снята и едет за пальцем
+  const boardPan = useSharedValue(false); // палец уже двигает доску — заметку не снимаем
+  const dx = useSharedValue(0); // насколько сдвинута заметка (в координатах доски)
+  const dy = useSharedValue(0);
+  const lim = useSharedValue({ minX: 0, maxX: 0, minY: 0, maxY: 0 }); // докуда можно сдвинуть
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const posRef = useRef(pos);
+  const layoutRef = useRef(layout);
+  const hitRef = useRef(hitTest);
+  const liftedRef = useRef(lifted);
   useEffect(() => {
     posRef.current = pos;
+    layoutRef.current = layout;
+    hitRef.current = hitTest;
+    liftedRef.current = lifted;
   });
-  const stopHold = () => {
+
+  // палец лёг: если под ним заметка и его подержать — снимаем её с кнопки
+  const pressStart = useCallback(
+    (x: number, y: number) => {
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+      const hit = hitRef.current(x, y);
+      if (!hit) return;
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null;
+        const p = posRef.current?.get(hit.id);
+        const board = layoutRef.current?.board;
+        if (!p || !board || boardPan.get()) return;
+        const m = 40; // не ближе 40 к краю пробки
+        lim.set({
+          minX: board.minX + m - p.x,
+          maxX: board.minX + board.width - m - p.x,
+          minY: board.minY + m - p.y,
+          maxY: board.minY + board.height - m - p.y,
+        });
+        dx.set(0);
+        dy.set(0);
+        dragging.set(true);
+        hapticSoft();
+        setLifted(hit.id);
+        setSelected(hit.id);
+      }, HOLD_MS);
+    },
+    [boardPan, dragging, dx, dy, lim]
+  );
+
+  const cancelHold = useCallback(() => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = null;
-  };
+  }, []);
+
+  // отпустили заметку: записываем новое место и сохраняем всю доску
+  const drop = useCallback(
+    (ox: number, oy: number) => {
+      const id = liftedRef.current;
+      const all = posRef.current;
+      setLifted(null);
+      if (!id || !all) return;
+      const start = all.get(id);
+      if (!start) return;
+      const p = { x: start.x + ox, y: start.y + oy };
+      playSound('tap');
+      setMoved((m) => ({ ...m, [id]: p }));
+      const next = new Map(all);
+      next.set(id, p);
+      persist(next);
+    },
+    [persist]
+  );
 
   const pinch = usePinchGesture({
     onUpdate: (e) => {
@@ -158,53 +228,39 @@ export default function MapScreen() {
     },
   });
 
+  // этот жест работает в потоке анимаций — поэтому плавный; в JS уходят только начало и конец
   const pan = usePanGesture({
-    runOnJS: true,
     onBegin: (e) => {
       sx.set(tx.get());
       sy.set(ty.get());
-      // палец лёг на заметку — если подержать, она «снимается» и едет за пальцем
-      const hit = hitTest(e.x, e.y);
-      stopHold();
-      if (!hit) return;
-      holdTimer.current = setTimeout(() => {
-        holdTimer.current = null;
-        const p = posRef.current?.get(hit.id);
-        if (!p) return;
-        drag.current = { id: hit.id, start: p, last: p };
-        hapticSoft();
-        setLifted(hit.id);
-        setSelected(hit.id);
-      }, HOLD_MS);
+      boardPan.set(false);
+      scheduleOnRN(pressStart, e.x, e.y);
     },
     onActivate: () => {
       // палец поехал раньше, чем заметка снялась, — значит двигаем доску
-      if (!drag.current) stopHold();
+      if (!dragging.get()) {
+        boardPan.set(true);
+        scheduleOnRN(cancelHold);
+      }
     },
     onUpdate: (e) => {
-      const d = drag.current;
-      if (d && layout) {
+      if (dragging.get()) {
         const s = scale.get();
-        const p = clampToBox({ x: d.start.x + e.translationX / s, y: d.start.y + e.translationY / s }, layout.board);
-        d.last = p;
-        setMoved((m) => ({ ...m, [d.id]: p }));
+        const l = lim.get();
+        dx.set(Math.min(l.maxX, Math.max(l.minX, e.translationX / s)));
+        dy.set(Math.min(l.maxY, Math.max(l.minY, e.translationY / s)));
       } else {
         tx.set(sx.get() + e.translationX);
         ty.set(sy.get() + e.translationY);
       }
     },
     onFinalize: () => {
-      stopHold();
-      const d = drag.current;
-      if (d) {
-        drag.current = null;
-        setLifted(null);
-        playSound('tap');
-        if (posRef.current) {
-          const all = new Map(posRef.current);
-          all.set(d.id, d.last);
-          persist(all);
-        }
+      boardPan.set(false);
+      if (dragging.get()) {
+        dragging.set(false);
+        scheduleOnRN(drop, dx.get(), dy.get());
+      } else {
+        scheduleOnRN(cancelHold);
       }
     },
   });
@@ -276,12 +332,13 @@ export default function MapScreen() {
 
   const sel = selected && graph ? graph.nodes.find((n) => n.id === selected) : null;
   const nodeById = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
-  // заметку, которую держишь, рисуем последней — она поверх остальных
-  const ordered = useMemo(() => {
-    const list = graph?.nodes ?? [];
-    if (!lifted) return list;
-    return [...list.filter((n) => n.id !== lifted), ...list.filter((n) => n.id === lifted)];
-  }, [graph, lifted]);
+  // заметку, которую держишь, и её нитки рисуем отдельным слоем сверху — на доске их прячем
+  const liftedNode = lifted ? nodeById.get(lifted) : undefined;
+  const liftedEdges = useMemo(
+    () => (lifted && graph ? graph.edges.filter((e) => e.a === lifted || e.b === lifted) : []),
+    [graph, lifted]
+  );
+  const liftStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dx.get() }, { translateY: dy.get() }] }));
 
   const open = (n: GraphNode) => {
     playSound('flip');
@@ -323,28 +380,69 @@ export default function MapScreen() {
               ]}>
               <Svg width={b.width} height={b.height} viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
                 <CorkSpeckles b={b} />
-                {graph.edges.map((e, i) => (
-                  <EdgeLine
-                    key={i}
-                    kind={e.kind}
-                    na={nodeById.get(e.a)}
-                    nb={nodeById.get(e.b)}
-                    pa={pos.get(e.a)}
-                    pb={pos.get(e.b)}
-                    dim={!!near && !(near.has(e.a) && near.has(e.b))}
-                  />
-                ))}
-                {ordered.map((n) => (
-                  <Node
-                    key={n.id}
-                    n={n}
-                    p={pos.get(n.id)!}
-                    selected={n.id === selected}
-                    lifted={n.id === lifted}
-                    dim={!!near && !near.has(n.id)}
-                  />
-                ))}
+                {graph.edges.map((e, i) =>
+                  lifted && (e.a === lifted || e.b === lifted) ? null : (
+                    <EdgeLine
+                      key={i}
+                      kind={e.kind}
+                      na={nodeById.get(e.a)}
+                      nb={nodeById.get(e.b)}
+                      pa={pos.get(e.a)}
+                      pb={pos.get(e.b)}
+                      dim={!!near && !(near.has(e.a) && near.has(e.b))}
+                    />
+                  )
+                )}
+                {graph.nodes.map((n) =>
+                  n.id === lifted ? null : (
+                    <Node
+                      key={n.id}
+                      n={n}
+                      p={pos.get(n.id)!}
+                      selected={n.id === selected}
+                      lifted={false}
+                      dim={!!near && !near.has(n.id)}
+                    />
+                  )
+                )}
               </Svg>
+
+              {/* слой «в руке»: нитки снятой заметки тянутся за ней, сама заметка едет за пальцем */}
+              {liftedNode && lifted ? (
+                <>
+                  <Svg
+                    pointerEvents="none"
+                    style={{ position: 'absolute', left: 0, top: 0 }}
+                    width={b.width}
+                    height={b.height}
+                    viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
+                    {liftedEdges.map((e, i) => {
+                      const other = e.a === lifted ? e.b : e.a;
+                      const on = nodeById.get(other);
+                      const op = pos.get(other);
+                      const mp = pos.get(lifted);
+                      if (!on || !op || !mp) return null;
+                      return (
+                        <LiftedEdge
+                          key={i}
+                          kind={e.kind}
+                          from={pinAt(liftedNode, mp)}
+                          to={pinAt(on, op)}
+                          dx={dx}
+                          dy={dy}
+                        />
+                      );
+                    })}
+                  </Svg>
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[{ position: 'absolute', left: 0, top: 0, width: b.width, height: b.height }, liftStyle]}>
+                    <Svg width={b.width} height={b.height} viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
+                      <Node n={liftedNode} p={pos.get(lifted)!} selected lifted dim={false} />
+                    </Svg>
+                  </Animated.View>
+                </>
+              ) : null}
             </Animated.View>
           ) : (
             <Text style={{ color: '#3a2a16', textAlign: 'center', marginTop: 80 }}>Раскладываю заметки…</Text>
@@ -483,6 +581,41 @@ const EdgeLine = memo(function EdgeLine({
     />
   );
 });
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+// нитка снятой заметки: один конец едет вместе с пальцем (считается в потоке анимаций)
+function LiftedEdge({
+  kind,
+  from,
+  to,
+  dx,
+  dy,
+}: {
+  kind: GraphEdge['kind'];
+  from: Point;
+  to: Point;
+  dx: SharedValue<number>;
+  dy: SharedValue<number>;
+}) {
+  const props = useAnimatedProps(() => {
+    const ax = from.x + dx.get();
+    const ay = from.y + dy.get();
+    const sag = Math.min(30, Math.hypot(to.x - ax, to.y - ay) * 0.08);
+    return { d: `M${ax} ${ay} Q${(ax + to.x) / 2} ${(ay + to.y) / 2 + sag} ${to.x} ${to.y}` };
+  });
+  return (
+    <AnimatedPath
+      animatedProps={props}
+      fill="none"
+      stroke={kind === 'link' ? '#2F6FB5' : '#B3261E'}
+      strokeWidth={kind === 'tag' ? 1.2 : 2}
+      strokeDasharray={kind === 'tag' ? '5 4' : undefined}
+      strokeOpacity={kind === 'tag' ? 0.6 : 0.9}
+      strokeLinecap="round"
+    />
+  );
+}
 
 // подпись в две строки (в SVG текст сам не переносится)
 function twoLines(text: string, max: number) {
