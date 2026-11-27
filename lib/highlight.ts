@@ -4,17 +4,17 @@
 export type TokenKind = 'plain' | 'keyword' | 'string' | 'number' | 'comment' | 'fn' | 'tag' | 'attr' | 'prop';
 export type Token = { text: string; kind: TokenKind };
 
-// Цвета как в тёмной теме VS Code — фон блока кода всегда тёмный
+// Цвета темы One Dark (как в VS Code / Atom) — фон блока кода всегда тёмный
 export const TOKEN_COLORS: Record<TokenKind, string> = {
-  plain: '#F1EFE8',
-  keyword: '#C586C0',
-  string: '#CE9178',
-  number: '#B5CEA8',
-  comment: '#6A9955',
-  fn: '#DCDCAA',
-  tag: '#569CD6',
-  attr: '#9CDCFE',
-  prop: '#9CDCFE',
+  plain: '#ABB2BF',
+  keyword: '#C678DD',
+  string: '#98C379',
+  number: '#D19A66',
+  comment: '#7F848E',
+  fn: '#61AFEF',
+  tag: '#E06C75',
+  attr: '#D19A66',
+  prop: '#56B6C2',
 };
 
 const JS_KEYWORDS = new Set(

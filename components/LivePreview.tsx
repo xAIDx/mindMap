@@ -3,24 +3,24 @@ import { Text, View } from 'react-native';
 import { PAPER } from '../constants/palette';
 import { langOf } from '../lib/highlight';
 
-type Props = { code: string; lang: string; height?: number };
+type Props = { code: string; lang: string; height?: number; /** растянуть на всю высоту родителя */ fill?: boolean };
 
 // Живой предпросмотр: код из заметки запускается в маленьком встроенном браузере (WebView).
 // JS получает готовый <canvas id="canvas"> и <div id="app">, CSS — квадратик .box, HTML — как есть.
-export function LivePreview({ code, lang, height = 260 }: Props) {
+export function LivePreview({ code, lang, height = 260, fill = false }: Props) {
   return (
     <PreviewBoundary>
-      <PreviewWebView html={buildPage(code, lang)} height={height} />
+      <PreviewWebView html={buildPage(code, lang)} height={fill ? undefined : height} />
     </PreviewBoundary>
   );
 }
 
-function PreviewWebView({ html, height }: { html: string; height: number }) {
+function PreviewWebView({ html, height }: { html: string; height?: number }) {
   // модуль подключаем лениво: в старой сборке его нет, тогда сработает PreviewBoundary
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { WebView } = require('react-native-webview') as typeof import('react-native-webview');
   return (
-    <View style={{ height, backgroundColor: PAPER.card }}>
+    <View style={{ height, flex: height === undefined ? 1 : undefined, backgroundColor: PAPER.card }}>
       <WebView
         source={{ html, baseUrl: '' }}
         originWhitelist={['*']}

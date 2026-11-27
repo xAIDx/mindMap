@@ -13,6 +13,7 @@ import { getSetting } from '../db/settings';
 import { setFeedbackEnabled } from '../lib/feedback';
 import { SideDrawer } from '../components/SideDrawer';
 import { MenuHost } from '../components/MenuHost';
+import { PreviewHost } from '../components/PreviewHost';
 import { ToastHost } from '../components/ToastHost';
 import { purgeTrash, TRASH_DAYS } from '../db/pages';
 import { autoBackupIfDue } from '../lib/autoBackup';
@@ -124,6 +125,8 @@ function AppShell() {
       <SideDrawer />
       <ToastHost />
       <MenuHost />
+      {/* плавающее окно «▶ Запустить» из блоков кода */}
+      <PreviewHost />
     </>
   );
 }
