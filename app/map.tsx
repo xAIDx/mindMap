@@ -219,26 +219,32 @@ export default function MapScreen() {
 
   // Щипок: увеличиваем вокруг точки между пальцами — она остаётся под пальцами.
   // Если пальцы при этом едут, доска едет вместе с ними.
+  // Считаем маленькими шагами от прошлого кадра (а не от начала щипка) — так ничего не уплывает.
   const pinching = useSharedValue(false);
   const rebase = useSharedValue(false); // щипок закончился, а один палец остался — пересчитать сдвиг
-  const p0 = useSharedValue({ s: 1, k: 1, fx: 0, fy: 0, tx: 0, ty: 0 });
+  const last = useSharedValue({ ready: false, k: 1, fx: 0, fy: 0 }); // прошлый кадр щипка
   const cx = box.w / 2; // центр области жестов: вокруг него доска масштабируется
   const cy = box.h / 2;
   const pinch = usePinchGesture({
-    onActivate: (e) => {
+    onActivate: () => {
       pinching.set(true);
       boardPan.set(true); // во время щипка заметки не снимаем
+      last.set({ ready: false, k: 1, fx: 0, fy: 0 });
       scheduleOnRN(cancelHold);
-      p0.set({ s: scale.get(), k: e.scale, fx: e.focalX - cx, fy: e.focalY - cy, tx: tx.get(), ty: ty.get() });
     },
     onUpdate: (e) => {
-      const st = p0.get();
-      const s = Math.max(fit * 0.5, Math.min(4, (st.s * e.scale) / st.k));
-      const k = s / st.s;
-      // точка доски, которая была под пальцами в начале, теперь под пальцами сейчас
-      tx.set(e.focalX - cx - (st.fx - st.tx) * k);
-      ty.set(e.focalY - cy - (st.fy - st.ty) * k);
-      scale.set(s);
+      const fx = e.focalX - cx;
+      const fy = e.focalY - cy;
+      const l = last.get();
+      last.set({ ready: true, k: e.scale, fx, fy });
+      if (!l.ready || l.k <= 0) return; // первый кадр — только запоминаем
+      const s0 = scale.get();
+      const s1 = Math.max(fit * 0.5, Math.min(4, (s0 * e.scale) / l.k));
+      const ds = s1 / s0;
+      // точка, что была под пальцами в прошлом кадре, — под пальцами сейчас
+      tx.set(fx - (l.fx - tx.get()) * ds);
+      ty.set(fy - (l.fy - ty.get()) * ds);
+      scale.set(s1);
     },
     onDeactivate: () => {
       savedScale.set(scale.get());
