@@ -3,7 +3,6 @@ import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Animated, {
-  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -188,8 +187,7 @@ export default function MapScreen() {
         dy.set(0);
         dragging.set(true);
         hapticSoft();
-        setLifted(hit.id);
-        setSelected(hit.id);
+        setLifted(hit.id); // выделение не трогаем — иначе перерисуется вся доска
       }, HOLD_MS);
     },
     [boardPan, dragging, dx, dy, lim]
@@ -338,7 +336,6 @@ export default function MapScreen() {
     () => (lifted && graph ? graph.edges.filter((e) => e.a === lifted || e.b === lifted) : []),
     [graph, lifted]
   );
-  const liftStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dx.get() }, { translateY: dy.get() }] }));
 
   const open = (n: GraphNode) => {
     playSound('flip');
@@ -407,40 +404,28 @@ export default function MapScreen() {
                 )}
               </Svg>
 
-              {/* слой «в руке»: нитки снятой заметки тянутся за ней, сама заметка едет за пальцем */}
-              {liftedNode && lifted ? (
+              {/* слой «в руке»: нитки и заметка — обычные View, которые только сдвигаются и
+                  поворачиваются. Ничего не рисуется заново, поэтому это дёшево для телефона */}
+              {liftedNode && lifted && pos.get(lifted) ? (
                 <>
-                  <Svg
-                    pointerEvents="none"
-                    style={{ position: 'absolute', left: 0, top: 0 }}
-                    width={b.width}
-                    height={b.height}
-                    viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
-                    {liftedEdges.map((e, i) => {
-                      const other = e.a === lifted ? e.b : e.a;
-                      const on = nodeById.get(other);
-                      const op = pos.get(other);
-                      const mp = pos.get(lifted);
-                      if (!on || !op || !mp) return null;
-                      return (
-                        <LiftedEdge
-                          key={i}
-                          kind={e.kind}
-                          from={pinAt(liftedNode, mp)}
-                          to={pinAt(on, op)}
-                          dx={dx}
-                          dy={dy}
-                        />
-                      );
-                    })}
-                  </Svg>
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[{ position: 'absolute', left: 0, top: 0, width: b.width, height: b.height }, liftStyle]}>
-                    <Svg width={b.width} height={b.height} viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
-                      <Node n={liftedNode} p={pos.get(lifted)!} selected lifted dim={false} />
-                    </Svg>
-                  </Animated.View>
+                  {liftedEdges.map((e, i) => {
+                    const other = e.a === lifted ? e.b : e.a;
+                    const on = nodeById.get(other);
+                    const op = pos.get(other);
+                    if (!on || !op) return null;
+                    return (
+                      <TautThread
+                        key={i}
+                        kind={e.kind}
+                        from={pinAt(liftedNode, pos.get(lifted)!)}
+                        to={pinAt(on, op)}
+                        origin={b}
+                        dx={dx}
+                        dy={dy}
+                      />
+                    );
+                  })}
+                  <LiftedNote n={liftedNode} p={pos.get(lifted)!} origin={b} dx={dx} dy={dy} />
                 </>
               ) : null}
             </Animated.View>
@@ -535,7 +520,7 @@ function makeSpeckles(b: { minX: number; minY: number; width: number; height: nu
 }
 
 // рисуются один раз под всеми заметками
-function CorkSpeckles({ b }: { b: { minX: number; minY: number; width: number; height: number } }) {
+const CorkSpeckles = memo(function CorkSpeckles({ b }: { b: { minX: number; minY: number; width: number; height: number } }) {
   const dots = useMemo(() => makeSpeckles(b), [b]);
   return (
     <G>
@@ -544,7 +529,7 @@ function CorkSpeckles({ b }: { b: { minX: number; minY: number; width: number; h
       ))}
     </G>
   );
-}
+});
 
 // нитка между двумя заметками (memo — пока тащишь одну, остальные нитки не перерисовываются)
 const EdgeLine = memo(function EdgeLine({
@@ -582,38 +567,82 @@ const EdgeLine = memo(function EdgeLine({
   );
 });
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
+type Origin = { minX: number; minY: number };
 
-// нитка снятой заметки: один конец едет вместе с пальцем (считается в потоке анимаций)
-function LiftedEdge({
+// натянутая нитка снятой заметки — тонкая полоска View: считаем только длину и угол
+function TautThread({
   kind,
   from,
   to,
+  origin,
   dx,
   dy,
 }: {
   kind: GraphEdge['kind'];
   from: Point;
   to: Point;
+  origin: Origin;
   dx: SharedValue<number>;
   dy: SharedValue<number>;
 }) {
-  const props = useAnimatedProps(() => {
+  const thick = kind === 'tag' ? 1.5 : 2;
+  const style = useAnimatedStyle(() => {
     const ax = from.x + dx.get();
     const ay = from.y + dy.get();
-    const sag = Math.min(30, Math.hypot(to.x - ax, to.y - ay) * 0.08);
-    return { d: `M${ax} ${ay} Q${(ax + to.x) / 2} ${(ay + to.y) / 2 + sag} ${to.x} ${to.y}` };
+    const len = Math.hypot(to.x - ax, to.y - ay);
+    return {
+      width: len,
+      left: (ax + to.x) / 2 - origin.minX - len / 2,
+      top: (ay + to.y) / 2 - origin.minY - thick / 2,
+      transform: [{ rotate: `${Math.atan2(to.y - ay, to.x - ax)}rad` }],
+    };
   });
   return (
-    <AnimatedPath
-      animatedProps={props}
-      fill="none"
-      stroke={kind === 'link' ? '#2F6FB5' : '#B3261E'}
-      strokeWidth={kind === 'tag' ? 1.2 : 2}
-      strokeDasharray={kind === 'tag' ? '5 4' : undefined}
-      strokeOpacity={kind === 'tag' ? 0.6 : 0.9}
-      strokeLinecap="round"
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          height: thick,
+          borderRadius: thick,
+          backgroundColor: kind === 'link' ? '#2F6FB5' : '#B3261E',
+          opacity: kind === 'tag' ? 0.6 : 0.9,
+        },
+        style,
+      ]}
     />
+  );
+}
+
+// сама снятая заметка: маленький SVG только вокруг неё, который едет за пальцем
+function LiftedNote({
+  n,
+  p,
+  origin,
+  dx,
+  dy,
+}: {
+  n: GraphNode;
+  p: Point;
+  origin: Origin;
+  dx: SharedValue<number>;
+  dy: SharedValue<number>;
+}) {
+  const { w, h } = noteSize(n);
+  const size = Math.max(w, h) * 1.4 + 30; // с запасом под наклон и тень
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: dx.get() }, { translateY: dy.get() }] }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      renderToHardwareTextureAndroid
+      style={[
+        { position: 'absolute', left: p.x - origin.minX - size / 2, top: p.y - origin.minY - size / 2, width: size, height: size },
+        style,
+      ]}>
+      <Svg width={size} height={size} viewBox={`${p.x - size / 2} ${p.y - size / 2} ${size} ${size}`}>
+        <Node n={n} p={p} selected lifted dim={false} />
+      </Svg>
+    </Animated.View>
   );
 }
 
