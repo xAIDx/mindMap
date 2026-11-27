@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Image } from 'expo-image';
 import { ArchiveRestore, PenLine, Pin, Search, X } from 'lucide-react-native';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { createFolder, getFolder, getSectionsWithStats, type FolderWithSection, type SectionStats } from '../db/folders';
 import { createPage, getRecentPages, pageSummary, type PageWithFolder } from '../db/pages';
 import { getAllTags } from '../db/tags';
@@ -228,11 +228,10 @@ export default function Home() {
               </View>
             ) : null}
             <View style={{ paddingHorizontal: 16, paddingTop: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              {sections.map((s, i) => (
-                <Animated.View
-                  key={s.id}
-                  entering={FadeInDown.delay(i * 40).duration(220)}
-                  style={{ width: '47.5%' }}>
+              {sections.map((s) => (
+                // без анимации появления: пока грузятся «Недавние» сверху, раздел сдвигается вниз,
+                // а анимированные карточки застревали на старом месте и наезжали на «Недавние»
+                <View key={s.id} style={{ width: '47.5%' }}>
                   <FolderCard
                     name={s.name}
                     color={s.color}
@@ -240,7 +239,7 @@ export default function Home() {
                     subtitle={`${foldersLabel(s.folders_count)} · ${recordsLabel(s.pages_count)}`}
                     onPress={() => openSection(s.id)}
                   />
-                </Animated.View>
+                </View>
               ))}
               <PressableScale
                 onPress={() => setNewSection(true)}
