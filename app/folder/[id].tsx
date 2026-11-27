@@ -20,7 +20,6 @@ import { showToast } from '../../lib/toast';
 import { FolderPicker } from '../../components/FolderPicker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
-
 // Экран папки: список записей (например, лайнапов на карте) + фильтр по меткам
 export default function FolderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,15 +29,19 @@ export default function FolderScreen() {
   const [tag, setTag] = useState<string | null>(null);
   const [moving, setMoving] = useState<PageRow | null>(null);
 
-  const folder = useScreenQuery((d) => getFolder(d, folderId), [folderId], null as Folder | null, ['folders']);
-  const sortRaw = useScreenQuery((d) => getSetting(d, 'page_sort'), [], null as string | null, ['settings']);
-  const sort: PageSort = sortRaw === 'created' || sortRaw === 'title' ? sortRaw : 'updated';
-  const pages = useScreenQuery((d) => getPages(d, folderId, tag, sort), [folderId, tag, sort], [] as PageRow[], [
-    'pages',
-    'blocks',
-    'tags',
-    'page_tags',
+  const folder = useScreenQuery((d) => getFolder(d, folderId), [folderId], null as Folder | null, [
+    'folders',
   ]);
+  const sortRaw = useScreenQuery((d) => getSetting(d, 'page_sort'), [], null as string | null, [
+    'settings',
+  ]);
+  const sort: PageSort = sortRaw === 'created' || sortRaw === 'title' ? sortRaw : 'updated';
+  const pages = useScreenQuery(
+    (d) => getPages(d, folderId, tag, sort),
+    [folderId, tag, sort],
+    [] as PageRow[],
+    ['pages', 'blocks', 'tags', 'page_tags']
+  );
   const tags = useScreenQuery((d) => getFolderTags(d, folderId), [folderId], [] as string[], [
     'tags',
     'page_tags',
@@ -54,7 +57,11 @@ export default function FolderScreen() {
     showMenu({
       title: 'Сортировка',
       message: 'Закреплённые записи всегда остаются сверху.',
-      actions: [opt('updated', 'Недавно изменённые'), opt('created', 'Недавно созданные'), opt('title', 'По названию')],
+      actions: [
+        opt('updated', 'Недавно изменённые'),
+        opt('created', 'Недавно созданные'),
+        opt('title', 'По названию'),
+      ],
     });
   }, [db, sort]);
 
@@ -63,7 +70,11 @@ export default function FolderScreen() {
       title: folder?.name ?? '',
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <Pressable hitSlop={10} onPress={sortMenu} accessibilityRole="button" accessibilityLabel="Сортировка">
+          <Pressable
+            hitSlop={10}
+            onPress={sortMenu}
+            accessibilityRole="button"
+            accessibilityLabel="Сортировка">
             <ArrowUpDown size={22} color={PAPER.ink} strokeWidth={2} />
           </Pressable>
           <HeaderMenuButton />
@@ -82,7 +93,6 @@ export default function FolderScreen() {
   };
 
   const pageMenu = (p: PageRow) => openPageMenu(db, p, { onMove: () => setMoving(p) });
-
 
   return (
     <PaperBackground>
@@ -138,7 +148,9 @@ export default function FolderScreen() {
         )}
         ListEmptyComponent={
           <Text className="mt-10 text-center text-base" style={{ color: PAPER.inkSoft }}>
-            {tag ? `Нет записей с меткой #${tag}` : 'Здесь пока пусто.\nНажми «+», чтобы создать первую запись.'}
+            {tag
+              ? `Нет записей с меткой #${tag}`
+              : 'Здесь пока пусто.\nНажми «+», чтобы создать первую запись.'}
           </Text>
         }
       />

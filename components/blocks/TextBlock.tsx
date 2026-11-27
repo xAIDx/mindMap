@@ -5,6 +5,8 @@ import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import { PAPER } from '../../constants/palette';
 import { extractUrl } from '../../lib/linkPreview';
 import { clearUndoTarget, setUndoTarget } from '../../lib/undo';
+import { continueList, hasRich } from '../../lib/richText';
+import { RichText } from './RichText';
 
 import type { InnerProps } from './types';
 
@@ -110,6 +112,32 @@ export function TextBlock({
   }, [block.id, text.length]);
 
   if (!editing) {
+    // есть пункты, списки, «Подпись:» или `код` — показываем красиво
+    if (hasRich(text)) {
+      return (
+        <View>
+          <RichText
+            text={text}
+            baseStyle={textStyle()}
+            onTap={(pos, y) => {
+              tapY.current = y;
+              setSel({ start: pos, end: pos });
+              setEditing(true);
+            }}
+          />
+          {isLast ? (
+            <Pressable
+              onPress={() => {
+                tapY.current = null;
+                setSel({ start: text.length, end: text.length });
+                setEditing(true);
+              }}
+              style={{ minHeight: 260 }}
+            />
+          ) : null}
+        </View>
+      );
+    }
     return (
       <Pressable
         onPress={(e) => {
@@ -150,6 +178,13 @@ export function TextBlock({
       value={text}
       onChangeText={(t) => {
         remember(text);
+        // Enter в списке — следующий номер или маркер сам
+        const list = continueList(text, t);
+        if (list) {
+          update(list.text);
+          setSel({ start: list.caret, end: list.caret });
+          return;
+        }
         // вставили ссылку (добавилось сразу много символов) — убираем её из текста и делаем карточку
         if (onPasteLink && t.length - text.length > 6) {
           const url = extractUrl(t);

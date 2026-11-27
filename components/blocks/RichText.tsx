@@ -1,0 +1,179 @@
+import { useMemo, useRef } from 'react';
+import { Pressable, Text, View } from 'react-native';
+
+import { hand, PAPER } from '../../constants/palette';
+import { parseRich, type Inline, type RichLine } from '../../lib/richText';
+
+type Props = {
+  text: string;
+  baseStyle: object;
+  /** нажали на текст: позиция курсора в исходном тексте и где по высоте нажали */
+  onTap: (pos: number, y: number) => void;
+};
+
+type TextLayoutLine = { x: number; y: number; width: number; height: number; text: string };
+
+// сдвиг строк внутри пункта: ширина кружка с номером + промежуток
+const ITEM_INDENT = 34;
+
+// Красивый показ текста записи (только чтение). По нажатию — курсор туда, куда нажали
+export function RichText({ text, baseStyle, onTap }: Props) {
+  const lines = useMemo(() => parseRich(text), [text]);
+  return (
+    <View style={{ paddingVertical: 4 }}>
+      {lines.map((line, i) => (
+        <RichRow key={i} line={line} first={i === 0} baseStyle={baseStyle} onTap={onTap} />
+      ))}
+    </View>
+  );
+}
+
+function RichRow({
+  line,
+  first,
+  baseStyle,
+  onTap,
+}: {
+  line: RichLine;
+  first: boolean;
+  baseStyle: object;
+  onTap: Props['onTap'];
+}) {
+  // раскладка строк этого кусочка — чтобы понять, на какую букву нажали
+  const layout = useRef<TextLayoutLine[]>([]);
+  // для каждой нарисованной буквы — её место в исходном тексте
+  // (у кода и сроков по бокам добавлены пробелы-отступы, их тоже учитываем)
+  const map = useMemo(() => {
+    const m: number[] = [];
+    if (line.kind !== 'blank') {
+      for (const seg of line.inl) {
+        const padded = seg.kind === 'code' || seg.kind === 'meta';
+        if (padded) m.push(seg.src);
+        for (let k = 0; k < seg.text.length; k++) m.push(seg.src + k);
+        if (padded) m.push(seg.src + seg.text.length);
+      }
+    }
+    m.push(line.end);
+    return m;
+  }, [line]);
+  const rowY = useRef(0);
+
+  // нажали на сам текст — ищем букву; нажали рядом (на кружок, на поле) — в конец строки
+  const tapText = (x: number, y: number) => {
+    const pos = offsetIn(layout.current, x, y, map.length - 1);
+    onTap(map[pos] ?? line.end, rowY.current + y);
+  };
+  const tapRow = () => onTap(line.end, rowY.current);
+
+  const body =
+    line.kind === 'blank' ? null : (
+      <Text
+        onTextLayout={(e) => {
+          layout.current = e.nativeEvent.lines;
+        }}
+        onPress={(e) => tapText(e.nativeEvent.locationX, e.nativeEvent.locationY)}
+        style={[
+          baseStyle,
+          { paddingVertical: 0, flex: 1 },
+          line.kind === 'numbered' && { fontWeight: '700' },
+        ]}>
+        {line.inl.map((seg, k) => (
+          <Seg key={k} seg={seg} />
+        ))}
+      </Text>
+    );
+
+  const indent = line.kind !== 'numbered' && line.indent ? ITEM_INDENT : 0;
+
+  return (
+    <Pressable
+      onPress={tapRow}
+      onLayout={(e) => {
+        rowY.current = e.nativeEvent.layout.y;
+      }}
+      style={{
+        marginLeft: indent,
+        marginTop: line.kind === 'numbered' && !first ? 12 : 0,
+      }}>
+      {line.kind === 'blank' ? (
+        <View style={{ height: 10 }} />
+      ) : line.kind === 'numbered' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View
+            style={{
+              width: 26,
+              height: 26,
+              marginTop: 0,
+              borderRadius: 13,
+              borderWidth: 1.5,
+              borderColor: PAPER.ink,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            <Text style={{ color: PAPER.ink, fontFamily: hand(18).fontFamily, fontSize: 17, lineHeight: 20 }}>
+              {line.num}
+            </Text>
+          </View>
+          {body}
+        </View>
+      ) : line.kind === 'bullet' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+          <Text style={[baseStyle, { paddingVertical: 0, width: 18, color: PAPER.inkSoft }]}>•</Text>
+          {body}
+        </View>
+      ) : line.callout ? (
+        // «Практика: …» — заметка на полях
+        <View
+          style={{
+            flexDirection: 'row',
+            backgroundColor: 'rgba(239,159,39,0.14)',
+            borderLeftWidth: 3,
+            borderLeftColor: '#EF9F27',
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            marginVertical: 4,
+          }}>
+          {body}
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row' }}>{body}</View>
+      )}
+    </Pressable>
+  );
+}
+
+function Seg({ seg }: { seg: Inline }) {
+  if (seg.kind === 'code') {
+    return (
+      <Text style={{ fontFamily: 'monospace', fontSize: 14.5, backgroundColor: PAPER.panel, color: PAPER.ink }}>
+        {` ${seg.text} `}
+      </Text>
+    );
+  }
+  if (seg.kind === 'label') return <Text style={{ fontWeight: '700' }}>{seg.text}</Text>;
+  if (seg.kind === 'meta') {
+    return (
+      <Text style={{ fontWeight: '400', fontSize: 13, color: PAPER.inkSoft, backgroundColor: PAPER.panel }}>
+        {` ${seg.text} `}
+      </Text>
+    );
+  }
+  return <Text>{seg.text}</Text>;
+}
+
+// на какую букву внутри строки нажали (по раскладке строк)
+function offsetIn(lines: TextLayoutLine[], x: number, y: number, fallback: number) {
+  if (!lines.length) return fallback;
+  let idx = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i];
+    if (y < L.y + L.height || i === lines.length - 1) {
+      const len = L.text.replace(/\n$/, '').length;
+      const frac = L.width > 0 ? Math.min(1, Math.max(0, (x - L.x) / L.width)) : 1;
+      return Math.min(fallback, idx + Math.round(frac * len));
+    }
+    idx += L.text.length;
+  }
+  return fallback;
+}
