@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Block, parseBlock } from '../../db/blocks';
-import { PAPER, PAPER_SHADOW } from '../../constants/palette';
+import { hand, PAPER, PAPER_SHADOW } from '../../constants/palette';
+import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import { hapticTap } from '../../lib/feedback';
 import { MediaViewer } from '../MediaViewer';
 import { PressableScale } from '../PressableScale';
@@ -21,6 +22,9 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
   // отметки держим локально, чтобы после «Готово» они появились сразу
   const [marks, setMarks] = useState<Mark[] | undefined>(d.marks);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  // подпись под фото — как от руки на полароиде
+  const [caption, setCaption] = useState(d.caption ?? '');
+  const saveCaption = useDebouncedCallback((c: string) => onChange({ ...parseBlock<'image'>(block), caption: c.trim() ? c : undefined }));
 
   const draw = () => {
     hapticTap();
@@ -57,9 +61,27 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
           {/* у очень высоких фото карточка обрезана — тогда отметки показываем только на весь экран */}
           {shownRatio === ratio ? <MarksOverlay marks={marks} width={size.w} height={size.h} /> : null}
         </View>
+        <TextInput
+          value={caption}
+          onChangeText={(t) => {
+            setCaption(t);
+            saveCaption(t);
+          }}
+          placeholder="Подпись"
+          placeholderTextColor="rgba(44,44,42,0.3)"
+          multiline
+          scrollEnabled={false}
+          style={{
+            ...hand(22),
+            color: '#2C2C2A',
+            textAlign: 'center',
+            paddingTop: 6,
+            paddingBottom: 0,
+          }}
+        />
       </PressableScale>
       <MediaViewer
-        media={open ? { kind: 'image', uri: d.uri, ratio, marks } : null}
+        media={open ? { kind: 'image', uri: d.uri, ratio, marks, caption } : null}
         onClose={() => setOpen(false)}
         onDraw={draw}
       />
@@ -72,7 +94,7 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
         onSave={(m) => {
           setDrawing(false);
           setMarks(m);
-          onChange({ ...d, marks: m.length ? m : undefined });
+          onChange({ ...d, caption: caption.trim() ? caption : undefined, marks: m.length ? m : undefined });
         }}
       />
     </View>

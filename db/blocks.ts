@@ -21,7 +21,7 @@ export type BlockData = {
   checklist: { items: ChecklistItem[] };
   link: { url: string; site: string; title?: string; thumb?: string; author?: string };
   /** marks — стрелки и линии, нарисованные поверх фото */
-  image: { uri: string; width: number; height: number; marks?: Mark[]; /** уменьшенная копия для карточек */ thumb?: string };
+  image: { uri: string; width: number; height: number; marks?: Mark[]; /** уменьшенная копия для карточек */ thumb?: string; /** подпись под фото */ caption?: string };
   video: { uri: string; width: number; height: number };
   code: { code: string; lang: string };
 };

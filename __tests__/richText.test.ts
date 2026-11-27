@@ -79,3 +79,38 @@ describe('ссылки [[...]]', () => {
     expect(linksIn('a [[Один]] b [[ Два ]] [[]]')).toEqual(['Один', 'Два']);
   });
 });
+
+describe('Markdown', () => {
+  const kindsOf = (t: string) => {
+    const [l] = parseRich(t);
+    return l.kind === 'blank' ? [] : l.inl.filter((s) => s.kind !== 'plain').map((s) => [s.kind, s.text]);
+  };
+
+  it('жирный, курсив, зачёркнутый', () => {
+    expect(kindsOf('это **важно**, *очень* и ~~неактуально~~')).toEqual([
+      ['bold', 'важно'],
+      ['italic', 'очень'],
+      ['strike', 'неактуально'],
+    ]);
+  });
+
+  it('звёздочки в формулах не курсив', () => {
+    expect(kindsOf('2*3*4 = 24')).toEqual([]);
+    expect(hasRich('2*3*4 = 24')).toBe(false);
+  });
+
+  it('заголовки и цитаты', () => {
+    const lines = parseRich('# Большой\n## Средний\n> Мысль из видео');
+    expect(lines.map((l) => l.kind)).toEqual(['heading', 'heading', 'quote']);
+    expect(lines[1].kind === 'heading' && lines[1].level).toBe(2);
+    expect(displayText(lines[2])).toBe('Мысль из видео');
+  });
+
+  it('позиции кусочков совпадают с исходником', () => {
+    const text = '# Заголовок с **жирным**\n> *курсив* и ~~нет~~';
+    for (const l of parseRich(text)) {
+      if (l.kind === 'blank') continue;
+      for (const seg of l.inl) expect(text.slice(seg.src, seg.src + seg.text.length)).toBe(seg.text);
+    }
+  });
+});

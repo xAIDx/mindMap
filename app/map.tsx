@@ -9,14 +9,13 @@ import {
   useSimultaneousGestures,
   useTapGesture,
 } from 'react-native-gesture-handler';
-import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Image as SvgImage, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getGraph } from '../db/graph';
 import { useScreenQuery } from '../db/useLiveQuery';
-import { bounds, layoutGraph, NODE_RADIUS, type GraphEdge, type GraphNode } from '../lib/graphLayout';
+import { bounds, layoutGraph, type GraphEdge, type GraphNode } from '../lib/graphLayout';
 import { hand, PAPER, textOn } from '../constants/palette';
 import { hapticTap, playSound } from '../lib/feedback';
-import { PaperBackground } from '../components/PaperBackground';
 
 const KIND_LABEL = { section: 'Раздел', folder: 'Папка', page: 'Запись', tag: 'Метка' } as const;
 
@@ -37,8 +36,10 @@ export default function MapScreen() {
 
   const layout = useMemo(() => {
     if (!graph) return null;
-    const pos = layoutGraph(graph.nodes, graph.edges);
-    return { pos, b: bounds(pos) };
+    // заметки на доске крупнее кружков — раздвигаем раскладку
+    const raw = layoutGraph(graph.nodes, graph.edges);
+    const pos = new Map([...raw].map(([id, p]) => [id, { x: p.x * 2, y: p.y * 2 }]));
+    return { pos, b: bounds(pos, 90) };
   }, [graph]);
 
   // чтобы вся карта сразу помещалась на экран
@@ -97,8 +98,11 @@ export default function MapScreen() {
       let bestD = Infinity;
       for (const n of graph.nodes) {
         const p = layout.pos.get(n.id)!;
+        const { w, h } = noteSize(n);
+        const pad = 10 / s;
+        if (Math.abs(p.x - gx) > w / 2 + pad || Math.abs(p.y - gy) > h / 2 + pad) continue;
         const d = Math.hypot(p.x - gx, p.y - gy);
-        if (d < NODE_RADIUS[n.kind] + 16 / s && d < bestD) {
+        if (d < bestD) {
           best = n;
           bestD = d;
         }
@@ -125,6 +129,7 @@ export default function MapScreen() {
   }, [selected, graph]);
 
   const sel = selected && graph ? graph.nodes.find((n) => n.id === selected) : null;
+  const nodeById = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
 
   const open = (n: GraphNode) => {
     playSound('flip');
@@ -137,16 +142,16 @@ export default function MapScreen() {
 
   if (graph && !graph.nodes.length) {
     return (
-      <PaperBackground>
-        <Text style={{ color: PAPER.inkSoft, textAlign: 'center', marginTop: 80, paddingHorizontal: 32, lineHeight: 21 }}>
-          Здесь появится карта твоих разделов, папок и записей.{'\n'}Создай первый раздел — и она начнёт расти.
+      <View style={{ flex: 1, backgroundColor: cork() }}>
+        <Text style={{ color: '#3a2a16', textAlign: 'center', marginTop: 80, paddingHorizontal: 32, lineHeight: 21 }}>
+          Здесь появится доска с твоими разделами, папками и записями.{'\n'}Создай первый раздел — и на неё прикрепится первая заметка.
         </Text>
-      </PaperBackground>
+      </View>
     );
   }
 
   return (
-    <PaperBackground dots>
+    <View style={{ flex: 1, backgroundColor: cork() }}>
       <GestureDetector gesture={gesture}>
         <View
           style={{ flex: 1, overflow: 'hidden' }}
@@ -167,8 +172,15 @@ export default function MapScreen() {
                 width={layout.b.width}
                 height={layout.b.height}
                 viewBox={`${layout.b.minX} ${layout.b.minY} ${layout.b.width} ${layout.b.height}`}>
+                <CorkSpeckles b={layout.b} />
                 {graph.edges.map((e, i) => (
-                  <EdgeLine key={i} e={e} layout={layout.pos} dim={!!near && !(near.has(e.a) && near.has(e.b))} />
+                  <EdgeLine
+                    key={i}
+                    e={e}
+                    nodes={nodeById}
+                    layout={layout.pos}
+                    dim={!!near && !(near.has(e.a) && near.has(e.b))}
+                  />
                 ))}
                 {graph.nodes.map((n) => (
                   <Node
@@ -182,7 +194,7 @@ export default function MapScreen() {
               </Svg>
             </Animated.View>
           ) : (
-            <Text style={{ color: PAPER.inkSoft, textAlign: 'center', marginTop: 80 }}>Рисую карту…</Text>
+            <Text style={{ color: '#3a2a16', textAlign: 'center', marginTop: 80 }}>Раскладываю заметки…</Text>
           )}
         </View>
       </GestureDetector>
@@ -223,64 +235,209 @@ export default function MapScreen() {
           </>
         ) : (
           <Text style={{ color: PAPER.inkSoft, fontSize: 13, flex: 1, textAlign: 'center' }}>
-            Нажми на кружок · щипок — масштаб · двойное нажатие — вписать
+            Нажми на заметку · щипок — масштаб · двойное нажатие — вписать
           </Text>
         )}
       </View>
-    </PaperBackground>
+    </View>
   );
 }
 
-function EdgeLine({ e, layout, dim }: { e: GraphEdge; layout: Map<string, { x: number; y: number }>; dim: boolean }) {
-  const a = layout.get(e.a);
-  const b = layout.get(e.b);
-  if (!a || !b) return null;
-  const color = e.kind === 'link' ? '#378ADD' : PAPER.line;
+// цвет пробковой доски (ночью темнее)
+const cork = () => (PAPER.dark ? '#4A3A28' : '#C9A877');
+
+// размер заметки на доске по типу узла
+function noteSize(n: GraphNode) {
+  if (n.kind === 'section') return { w: 124, h: 60 };
+  if (n.kind === 'folder') return { w: 100, h: 50 };
+  if (n.kind === 'tag') return { w: 66, h: 26 };
+  return n.image ? { w: 88, h: 104 } : { w: 92, h: 56 };
+}
+
+// одинаковый «случайный» наклон для каждой заметки
+function tilt(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return ((Math.abs(h) % 9) - 4) * 0.9;
+}
+
+// точка, где на заметке кнопка: нить привязана к ней
+function pinAt(n: GraphNode, p: { x: number; y: number }) {
+  return { x: p.x, y: p.y - noteSize(n).h / 2 + 7 };
+}
+
+// крапинки пробки — одинаковые при каждом открытии
+function makeSpeckles(b: { minX: number; minY: number; width: number; height: number }) {
+  const count = Math.min(500, Math.round((b.width * b.height) / 3500));
+  let seed = 11;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  return Array.from({ length: count }, () => ({
+    cx: b.minX + rnd() * b.width,
+    cy: b.minY + rnd() * b.height,
+    r: 0.8 + rnd() * 1.6,
+    light: rnd() > 0.5,
+    op: 0.08 + rnd() * 0.08,
+  }));
+}
+
+// рисуются один раз под всеми заметками
+function CorkSpeckles({ b }: { b: { minX: number; minY: number; width: number; height: number } }) {
+  const dots = useMemo(() => makeSpeckles(b), [b]);
   return (
-    <Line
-      x1={a.x}
-      y1={a.y}
-      x2={b.x}
-      y2={b.y}
+    <G>
+      {dots.map((d, i) => (
+        <Circle key={i} cx={d.cx} cy={d.cy} r={d.r} fill={d.light ? '#fff' : '#000'} fillOpacity={d.op} />
+      ))}
+    </G>
+  );
+}
+
+function EdgeLine({
+  e,
+  nodes,
+  layout,
+  dim,
+}: {
+  e: GraphEdge;
+  nodes: Map<string, GraphNode>;
+  layout: Map<string, { x: number; y: number }>;
+  dim: boolean;
+}) {
+  const na = nodes.get(e.a);
+  const nb = nodes.get(e.b);
+  const pa = layout.get(e.a);
+  const pb = layout.get(e.b);
+  if (!na || !nb || !pa || !pb) return null;
+  // нить натянута между кнопками и чуть провисает
+  const a = pinAt(na, pa);
+  const b = pinAt(nb, pb);
+  const sag = Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.08);
+  const d = `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`;
+  const color = e.kind === 'link' ? '#2F6FB5' : '#B3261E';
+  return (
+    <Path
+      d={d}
+      fill="none"
       stroke={color}
-      strokeWidth={e.kind === 'link' ? 2 : e.kind === 'tree' ? 1.5 : 1}
-      strokeDasharray={e.kind === 'tag' ? '3 4' : undefined}
-      strokeOpacity={dim ? 0.15 : 0.9}
+      strokeWidth={e.kind === 'tag' ? 1.2 : 2}
+      strokeDasharray={e.kind === 'tag' ? '5 4' : undefined}
+      strokeOpacity={dim ? 0.12 : e.kind === 'tag' ? 0.6 : 0.9}
+      strokeLinecap="round"
     />
   );
 }
 
+// подпись в две строки (в SVG текст сам не переносится)
+function twoLines(text: string, max: number) {
+  if (text.length <= max) return [text];
+  const cut = text.lastIndexOf(' ', max);
+  const i = cut > max / 2 ? cut : max;
+  const rest = text.slice(i).trim();
+  return [text.slice(0, i).trim(), rest.length > max ? rest.slice(0, max - 1) + '…' : rest];
+}
+
 function Node({ n, p, selected, dim }: { n: GraphNode; p: { x: number; y: number }; selected: boolean; dim: boolean }) {
-  const r = NODE_RADIUS[n.kind];
-  const big = n.kind === 'section' || n.kind === 'folder';
-  const label = n.label.length > 20 ? n.label.slice(0, 19) + '…' : n.label;
+  const { w, h } = noteSize(n);
+  const x = p.x - w / 2;
+  const y = p.y - h / 2;
   const font = hand(16).fontFamily;
-  return (
-    <G opacity={dim ? 0.25 : 1}>
-      {selected ? <Circle cx={p.x} cy={p.y} r={r + 6} fill="none" stroke={PAPER.ink} strokeWidth={2} /> : null}
-      <Circle
-        cx={p.x}
-        cy={p.y}
-        r={r}
-        fill={big ? n.color : n.kind === 'tag' ? PAPER.panel : PAPER.card}
-        stroke={big ? 'rgba(0,0,0,0.15)' : n.kind === 'tag' ? PAPER.line : n.color}
-        strokeWidth={big ? 1 : 2.5}
-      />
-      {n.kind === 'section' ? (
-        // у раздела первая буква прямо в кружке
-        <SvgText x={p.x} y={p.y + 7} fontSize={20} fontFamily={font} fill={textOn(n.color)} textAnchor="middle">
-          {n.label.slice(0, 1).toUpperCase()}
+  const pin = pinAt(n, p);
+
+  let body;
+  if (n.kind === 'section' || n.kind === 'folder') {
+    // раздел — белый лист с цветной полоской, папка — цветной листок
+    const isSection = n.kind === 'section';
+    body = (
+      <>
+        <Rect x={x} y={y} width={w} height={h} fill={isSection ? '#FBF8F1' : n.color} />
+        {isSection ? <Rect x={x} y={y + h - 10} width={w} height={10} fill={n.color} /> : null}
+        <SvgText
+          x={p.x}
+          y={p.y + (isSection ? 4 : 6)}
+          fontSize={isSection ? 22 : 18}
+          fontFamily={font}
+          fill={isSection ? '#2C2C2A' : textOn(n.color)}
+          textAnchor="middle">
+          {n.label.length > 14 ? n.label.slice(0, 13) + '…' : n.label}
         </SvgText>
-      ) : null}
-      <SvgText
-        x={p.x}
-        y={p.y + r + (big ? 18 : 13)}
-        fontSize={n.kind === 'section' ? 18 : n.kind === 'folder' ? 14 : n.kind === 'tag' ? 10 : 11}
-        fontFamily={big ? font : undefined}
-        fill={n.kind === 'tag' ? PAPER.inkSoft : PAPER.ink}
-        textAnchor="middle">
-        {label}
-      </SvgText>
+      </>
+    );
+  } else if (n.kind === 'tag') {
+    // бумажная бирка с дырочкой
+    body = (
+      <>
+        <Path
+          d={`M${x + 10} ${y} H${x + w} V${y + h} H${x + 10} L${x} ${y + h / 2} Z`}
+          fill="#F1E3C4"
+          stroke="#B89B66"
+          strokeWidth={0.8}
+        />
+        <Circle cx={x + 10} cy={y + h / 2} r={2.5} fill={cork()} />
+        <SvgText x={x + w / 2 + 5} y={y + h / 2 + 4} fontSize={11} fill="#5C4520" textAnchor="middle">
+          {n.label.length > 9 ? n.label.slice(0, 8) + '…' : n.label}
+        </SvgText>
+      </>
+    );
+  } else if (n.image) {
+    // полароид: фото + подпись от руки
+    const lines = twoLines(n.label, 12);
+    body = (
+      <>
+        <Rect x={x} y={y} width={w} height={h} fill="#FBF8F1" />
+        <SvgImage
+          x={x + 6}
+          y={y + 6}
+          width={w - 12}
+          height={h - 40}
+          href={{ uri: n.image }}
+          preserveAspectRatio="xMidYMid slice"
+        />
+        {lines.map((l, i) => (
+          <SvgText key={i} x={p.x} y={y + h - 22 + i * 14} fontSize={14} fontFamily={font} fill="#2C2C2A" textAnchor="middle">
+            {l}
+          </SvgText>
+        ))}
+      </>
+    );
+  } else {
+    // обычная запись — листок с полоской цвета папки
+    const lines = twoLines(n.label, 13);
+    body = (
+      <>
+        <Rect x={x} y={y} width={w} height={h} fill="#FBF8F1" />
+        <Rect x={x} y={y} width={4} height={h} fill={n.color} />
+        {lines.map((l, i) => (
+          <SvgText
+            key={i}
+            x={p.x + 2}
+            y={p.y + (lines.length === 1 ? 6 : 1 + i * 14)}
+            fontSize={12}
+            fill="#2C2C2A"
+            textAnchor="middle">
+            {l}
+          </SvgText>
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <G opacity={dim ? 0.3 : 1}>
+      <G rotation={tilt(n.id)} originX={p.x} originY={p.y}>
+        {/* тень под заметкой */}
+        <Rect x={x + 2} y={y + 3} width={w} height={h} fill="#000" fillOpacity={0.18} />
+        {selected ? (
+          <Rect x={x - 5} y={y - 5} width={w + 10} height={h + 10} fill="none" stroke="#FAC775" strokeWidth={4} />
+        ) : null}
+        {body}
+      </G>
+      {/* красная кнопка */}
+      <Circle cx={pin.x + 1} cy={pin.y + 2} r={6} fill="#000" fillOpacity={0.25} />
+      <Circle cx={pin.x} cy={pin.y} r={6} fill="#C0302B" />
+      <Circle cx={pin.x - 2} cy={pin.y - 2} r={2} fill="#F09595" />
     </G>
   );
 }

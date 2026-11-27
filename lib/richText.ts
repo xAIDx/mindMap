@@ -5,18 +5,24 @@
 //   Практика: ...     → подпись жирным (а «Практика/Важно/Итог» — заметкой на полях)
 //   `код`             → моноширинный кусочек
 //   [[Название]]      → ссылка на другую запись
+//   **жирный**, *курсив*, ~~зачёркнутый~~, # заголовок, > цитата — как в Markdown
 // У каждого показанного кусочка помним, откуда он в исходном тексте (src),
 // чтобы по нажатию поставить курсор в нужное место.
 
-export type InlineKind = 'plain' | 'code' | 'label' | 'meta' | 'link';
+export type InlineKind = 'plain' | 'code' | 'label' | 'meta' | 'link' | 'bold' | 'italic' | 'strike';
 export type Inline = { text: string; src: number; kind: InlineKind };
 
 export type RichLine =
   | { kind: 'numbered'; num: string; start: number; inl: Inline[]; end: number }
   | { kind: 'bullet'; start: number; inl: Inline[]; end: number; indent: boolean }
   | { kind: 'para'; start: number; inl: Inline[]; end: number; indent: boolean; callout: boolean }
-  | { kind: 'blank'; start: number; end: number; indent: boolean };
+  | { kind: 'blank'; start: number; end: number; indent: boolean }
+  | { kind: 'heading'; level: 1 | 2 | 3; start: number; inl: Inline[]; end: number }
+  | { kind: 'quote'; start: number; inl: Inline[]; end: number; indent: boolean };
 
+const HEADING = /^(#{1,3})\s+(.+)$/;
+const QUOTE = /^>\s?(.*)$/;
+const INLINE_MD = /\*\*[^*\n]+\*\*|~~[^~\n]+~~|(^|[^*\w])\*[^*\s][^*\n]*\*(?!\*)/;
 const LINK = /\[\[[^\[\]\n]{1,80}\]\]/;
 const NUMBERED = /^(\s*)(\d{1,2})[.)]\s+(.*)$/;
 const BULLET = /^(\s*)[-•*]\s+(.*)$/;
@@ -24,16 +30,21 @@ const BULLET = /^(\s*)[-•*]\s+(.*)$/;
 const LABEL = /^([A-Za-zА-Яа-яЁё][^:\n`]{0,24}):(\s|$)/;
 const CALLOUTS = ['практика', 'важно', 'итог', 'задание', 'задача', 'совет', 'note', 'todo'];
 
-/** разбить кусок текста на обычный текст, `код` и [[ссылки]] */
+/** разбить кусок текста: `код`, [[ссылки]], **жирный**, *курсив*, ~~зачёркнутый~~ */
 function splitCode(s: string, src: number): Inline[] {
   const out: Inline[] = [];
-  const re = /`([^`\n]+)`|\[\[([^\[\]\n]{1,80})\]\]/g;
+  const re = /`([^`\n]+)`|\[\[([^\[\]\n]{1,80})\]\]|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\s][^*\n]*)\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
+    // одиночная * посреди слова (2*3*4) — не курсив
+    if (m[5] !== undefined && m.index > 0 && /\w/.test(s[m.index - 1])) continue;
     if (m.index > last) out.push({ text: s.slice(last, m.index), src: src + last, kind: 'plain' });
     if (m[1] !== undefined) out.push({ text: m[1], src: src + m.index + 1, kind: 'code' });
-    else out.push({ text: m[2], src: src + m.index + 2, kind: 'link' });
+    else if (m[2] !== undefined) out.push({ text: m[2], src: src + m.index + 2, kind: 'link' });
+    else if (m[3] !== undefined) out.push({ text: m[3], src: src + m.index + 2, kind: 'bold' });
+    else if (m[4] !== undefined) out.push({ text: m[4], src: src + m.index + 2, kind: 'strike' });
+    else out.push({ text: m[5], src: src + m.index + 1, kind: 'italic' });
     last = m.index + m[0].length;
   }
   if (last < s.length) out.push({ text: s.slice(last), src: src + last, kind: 'plain' });
@@ -60,6 +71,22 @@ export function parseRich(text: string): RichLine[] {
     const start = pos;
     const end = pos + line.length;
     pos = end + 1;
+
+    const hm = HEADING.exec(line);
+    if (hm) {
+      // заголовок закрывает пункт списка
+      inItem = false;
+      const bodyStart = start + line.length - hm[2].length;
+      out.push({ kind: 'heading', level: hm[1].length as 1 | 2 | 3, start, inl: splitCode(hm[2], bodyStart), end });
+      continue;
+    }
+
+    const qm = QUOTE.exec(line);
+    if (qm) {
+      const bodyStart = start + line.length - qm[1].length;
+      out.push({ kind: 'quote', start, inl: splitCode(qm[1], bodyStart), end, indent: inItem });
+      continue;
+    }
 
     let m = NUMBERED.exec(line);
     if (m) {
@@ -112,7 +139,17 @@ export function parseRich(text: string): RichLine[] {
 export function hasRich(text: string): boolean {
   return text
     .split('\n')
-    .some((l) => NUMBERED.test(l) || BULLET.test(l) || LABEL.test(l) || /`[^`\n]+`/.test(l) || LINK.test(l));
+    .some(
+      (l) =>
+        NUMBERED.test(l) ||
+        BULLET.test(l) ||
+        LABEL.test(l) ||
+        /`[^`\n]+`/.test(l) ||
+        LINK.test(l) ||
+        HEADING.test(l) ||
+        QUOTE.test(l) ||
+        INLINE_MD.test(l)
+    );
 }
 
 /** позиция в исходном тексте по позиции внутри показанной строки */

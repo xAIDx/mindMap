@@ -3,7 +3,7 @@
 // (Алгоритм Фрюхтермана — Рейнгольда, упрощённый.)
 
 export type NodeKind = 'section' | 'folder' | 'page' | 'tag';
-export type GraphNode = { id: string; kind: NodeKind; label: string; color: string };
+export type GraphNode = { id: string; kind: NodeKind; label: string; color: string; /** первое фото записи */ image?: string };
 export type EdgeKind = 'tree' | 'tag' | 'link';
 export type GraphEdge = { a: string; b: string; kind: EdgeKind };
 export type Point = { x: number; y: number };

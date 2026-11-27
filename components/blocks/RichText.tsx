@@ -80,6 +80,13 @@ function RichRow({
           baseStyle,
           { paddingVertical: 0, flex: 1 },
           line.kind === 'numbered' && { fontWeight: '700' },
+          // # заголовок — рукописный, крупный
+          line.kind === 'heading' && {
+            ...hand(line.level === 1 ? 30 : line.level === 2 ? 25 : 21),
+            color: PAPER.ink,
+            paddingVertical: 0,
+          },
+          line.kind === 'quote' && { fontStyle: 'italic', color: PAPER.inkSoft },
         ]}>
         {line.inl.map((seg, k) => (
           <Seg key={k} seg={seg} onLink={onLink} />
@@ -87,7 +94,7 @@ function RichRow({
       </Text>
     );
 
-  const indent = line.kind !== 'numbered' && line.indent ? ITEM_INDENT : 0;
+  const indent = 'indent' in line && line.indent ? ITEM_INDENT : 0;
 
   return (
     <Pressable
@@ -97,7 +104,7 @@ function RichRow({
       }}
       style={{
         marginLeft: indent,
-        marginTop: line.kind === 'numbered' && !first ? 12 : 0,
+        marginTop: (line.kind === 'numbered' || line.kind === 'heading') && !first ? 12 : 0,
       }}>
       {line.kind === 'blank' ? (
         <View style={{ height: 10 }} />
@@ -137,7 +144,19 @@ function RichRow({
           <Text style={[baseStyle, { paddingVertical: 0, width: 18, color: PAPER.inkSoft }]}>•</Text>
           {body}
         </View>
-      ) : line.callout ? (
+      ) : line.kind === 'quote' ? (
+        // > цитата — серая полоска слева
+        <View
+          style={{
+            flexDirection: 'row',
+            borderLeftWidth: 3,
+            borderLeftColor: PAPER.line,
+            paddingLeft: 12,
+            marginVertical: 2,
+          }}>
+          {body}
+        </View>
+      ) : line.kind === 'para' && line.callout ? (
         // «Практика: …» — заметка на полях
         <View
           style={{
@@ -160,6 +179,11 @@ function RichRow({
 }
 
 function Seg({ seg, onLink }: { seg: Inline; onLink?: (title: string) => void }) {
+  if (seg.kind === 'bold') return <Text style={{ fontWeight: '700' }}>{seg.text}</Text>;
+  if (seg.kind === 'italic') return <Text style={{ fontStyle: 'italic' }}>{seg.text}</Text>;
+  if (seg.kind === 'strike') {
+    return <Text style={{ textDecorationLine: 'line-through', color: PAPER.inkSoft }}>{seg.text}</Text>;
+  }
   if (seg.kind === 'link') {
     // [[Название]] — синяя подчёркнутая ссылка; квадратные скобки не показываем
     return (

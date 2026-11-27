@@ -6,7 +6,7 @@ import { normalize } from './search';
 // Всё для «карты связей»: разделы, папки, записи, метки и [[ссылки]] между записями.
 // id узлов с приставкой: f12 — папка/раздел, p7 — запись, t#js — метка
 export async function getGraph(db: SQLiteDatabase, maxPages = 400): Promise<{ nodes: GraphNode[]; edges: GraphEdge[] }> {
-  const [folders, pages, tags, texts] = await Promise.all([
+  const [folders, pages, tags, texts, images] = await Promise.all([
     db.getAllAsync<{ id: number; parent_id: number | null; name: string; color: string }>(
       'SELECT id, parent_id, name, color FROM folders'
     ),
@@ -20,7 +20,22 @@ export async function getGraph(db: SQLiteDatabase, maxPages = 400): Promise<{ no
     db.getAllAsync<{ page_id: number; content: string }>(
       "SELECT page_id, content FROM blocks WHERE type = 'text' AND content LIKE '%[[%'"
     ),
+    db.getAllAsync<{ page_id: number; content: string }>(
+      "SELECT page_id, content FROM blocks WHERE type = 'image' ORDER BY sort, id"
+    ),
   ]);
+
+  // первое фото каждой записи — на карте запись станет полароидом
+  const firstImage = new Map<number, string>();
+  for (const im of images) {
+    if (firstImage.has(im.page_id)) continue;
+    try {
+      const d = JSON.parse(im.content);
+      if (d.thumb || d.uri) firstImage.set(im.page_id, d.thumb ?? d.uri);
+    } catch {
+      // битый блок — пропускаем
+    }
+  }
 
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
@@ -37,7 +52,13 @@ export async function getGraph(db: SQLiteDatabase, maxPages = 400): Promise<{ no
   for (const p of pages) {
     pageIds.add(p.id);
     if (p.title.trim()) byTitle.set(normalize(p.title).trim(), p.id);
-    nodes.push({ id: `p${p.id}`, kind: 'page', label: p.title || 'Без названия', color: folderColor.get(p.folder_id) ?? '#888' });
+    nodes.push({
+      id: `p${p.id}`,
+      kind: 'page',
+      label: p.title || 'Без названия',
+      color: folderColor.get(p.folder_id) ?? '#888',
+      image: firstImage.get(p.id),
+    });
     edges.push({ a: `f${p.folder_id}`, b: `p${p.id}`, kind: 'tree' });
   }
 

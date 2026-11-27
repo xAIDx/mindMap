@@ -4,6 +4,7 @@ import { duplicatePage, restorePage, setPinned, trashPage, type Page } from '../
 import { hapticTap, playSound } from './feedback';
 import { showMenu, type MenuAction } from './menu';
 import { showToast } from './toast';
+import { shareAsMarkdown } from './exportMarkdown';
 
 // Одно меню записи для всех экранов: закрепить, дублировать, переместить, в корзину
 export function openPageMenu(db: SQLiteDatabase, page: Page, opts: { onMove?: () => void } = {}) {
@@ -32,6 +33,7 @@ export function openPageMenu(db: SQLiteDatabase, page: Page, opts: { onMove?: ()
     },
   ];
   if (opts.onMove) actions.push({ label: 'Переместить в другую папку', onPress: opts.onMove });
+  actions.push({ label: 'Поделиться как Markdown (.md)', onPress: () => shareAsMarkdown(db, page.id) });
   actions.push({
     label: 'В корзину',
     destructive: true,

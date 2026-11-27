@@ -38,7 +38,8 @@ import { BlockView, focusBlock } from '../../components/BlockView';
 import { PromptDialog } from '../../components/PromptDialog';
 import { hand, PAPER } from '../../constants/palette';
 import { AddBlockMenu, type AddKind } from '../../components/AddBlockMenu';
-import { Trash2, Undo2 } from 'lucide-react-native';
+import { Share2, Trash2, Undo2 } from 'lucide-react-native';
+import { shareAsMarkdown } from '../../lib/exportMarkdown';
 import { runUndo, setUndoListener } from '../../lib/undo';
 import { PaperBackground } from '../../components/PaperBackground';
 import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
@@ -195,13 +196,22 @@ export default function PageScreen() {
               <Undo2 size={22} color={PAPER.ink} strokeWidth={2} />
             </Pressable>
           ) : null}
+          {/* поделиться записью как Markdown-файлом (.md) */}
+          <Pressable
+            onPress={() => shareAsMarkdown(db, pageId)}
+            hitSlop={10}
+            style={{ padding: 4 }}
+            accessibilityRole="button"
+            accessibilityLabel="Поделиться как Markdown">
+            <Share2 size={21} color={PAPER.inkSoft} strokeWidth={2} />
+          </Pressable>
           <Pressable onPress={confirmDeletePage} hitSlop={10} style={{ padding: 4 }} accessibilityRole="button" accessibilityLabel="Удалить запись">
             <Trash2 size={22} color={PAPER.inkSoft} strokeWidth={2} />
           </Pressable>
         </View>
       ),
     });
-  }, [navigation, folder?.name, confirmDeletePage, canUndo]);
+  }, [navigation, folder?.name, confirmDeletePage, canUndo, db, pageId]);
 
   const add = async (type: SimpleType) => {
     playSound('pencil');

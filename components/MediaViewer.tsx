@@ -13,9 +13,10 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Mark } from '../lib/marks';
+import { hand } from '../constants/palette';
 import { MarksOverlay } from './MarksOverlay';
 
-export type ViewerMedia = { kind: 'image' | 'video'; uri: string; ratio?: number; marks?: Mark[] };
+export type ViewerMedia = { kind: 'image' | 'video'; uri: string; ratio?: number; marks?: Mark[]; caption?: string };
 
 type Props = { media: ViewerMedia | null; onClose: () => void; /** кнопка «Рисовать» для фото */ onDraw?: () => void };
 
@@ -50,6 +51,20 @@ export function MediaViewer({ media, onClose, onDraw }: Props) {
           }}>
           <Text style={{ color: '#fff', fontSize: 24, lineHeight: 26 }}>×</Text>
         </Pressable>
+        {media?.caption ? (
+          <Text
+            style={{
+              position: 'absolute',
+              left: 24,
+              right: 24,
+              bottom: insets.bottom + (onDraw ? 76 : 24),
+              color: '#fff',
+              textAlign: 'center',
+              ...hand(26),
+            }}>
+            {media.caption}
+          </Text>
+        ) : null}
         {media?.kind === 'image' && onDraw ? (
           <Pressable
             onPress={onDraw}

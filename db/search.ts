@@ -18,7 +18,7 @@ function blockText(json: string) {
   try {
     const d = JSON.parse(json);
     const parts: string[] = [];
-    for (const k of ['text', 'title', 'author', 'site', 'code']) if (typeof d[k] === 'string') parts.push(d[k]);
+    for (const k of ['text', 'title', 'author', 'site', 'code', 'caption']) if (typeof d[k] === 'string') parts.push(d[k]);
     if (Array.isArray(d.items)) for (const it of d.items) if (it?.text) parts.push(it.text);
     return parts.join(' ');
   } catch {
