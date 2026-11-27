@@ -22,3 +22,5 @@ android
 .metro-health-check*
 
 .env.local
+
+Claude outputs/
