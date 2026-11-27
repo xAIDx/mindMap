@@ -7,14 +7,15 @@ Android-приложение, чтобы раскладывать по поло�
 Всё хранится на телефоне, работает без интернета и выглядит как настоящий блокнот —
 кремовая бумага, наклейки, скотч и рукописные заголовки.
 
-<!-- Добавь скриншоты в docs/screenshots и раскомментируй:
-<p>
-  <img src="docs/screenshots/home.png" width="200" />
-  <img src="docs/screenshots/section.png" width="200" />
-  <img src="docs/screenshots/page.png" width="200" />
-  <img src="docs/screenshots/share.png" width="200" />
-</p>
--->
+## Скриншоты
+
+**Светлая тема**
+
+<table><tr><td align="center"><img src="docs/screenshots/s-1.jpg" width="200" alt="Главный экран"/><br/><sub>Главный экран</sub></td><td align="center"><img src="docs/screenshots/s-2.jpg" width="200" alt="Боковая панель"/><br/><sub>Боковая панель</sub></td><td align="center"><img src="docs/screenshots/s-3.jpg" width="200" alt="Раздел с папками"/><br/><sub>Раздел с папками</sub></td><td align="center"><img src="docs/screenshots/s-4.jpg" width="200" alt="Папка с записями"/><br/><sub>Папка с записями</sub></td></tr></table>
+
+**Ночная тема «ночная бумага»**
+
+<table><tr><td align="center"><img src="docs/screenshots/s-d-1.jpg" width="200" alt="Главный экран"/><br/><sub>Главный экран</sub></td><td align="center"><img src="docs/screenshots/s-d-2.jpg" width="200" alt="Боковая панель"/><br/><sub>Боковая панель</sub></td><td align="center"><img src="docs/screenshots/s-d-3.jpg" width="200" alt="Раздел с папками"/><br/><sub>Раздел с папками</sub></td><td align="center"><img src="docs/screenshots/s-d-4.jpg" width="200" alt="Папка с записями"/><br/><sub>Папка с записями</sub></td></tr></table>
 
 ## Возможности
 
