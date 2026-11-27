@@ -217,12 +217,33 @@ export default function MapScreen() {
     [persist]
   );
 
+  // Щипок: увеличиваем вокруг точки между пальцами — она остаётся под пальцами.
+  // Если пальцы при этом едут, доска едет вместе с ними.
+  const pinching = useSharedValue(false);
+  const rebase = useSharedValue(false); // щипок закончился, а один палец остался — пересчитать сдвиг
+  const p0 = useSharedValue({ s: 1, k: 1, fx: 0, fy: 0, tx: 0, ty: 0 });
+  const cx = box.w / 2; // центр области жестов: вокруг него доска масштабируется
+  const cy = box.h / 2;
   const pinch = usePinchGesture({
+    onActivate: (e) => {
+      pinching.set(true);
+      boardPan.set(true); // во время щипка заметки не снимаем
+      scheduleOnRN(cancelHold);
+      p0.set({ s: scale.get(), k: e.scale, fx: e.focalX - cx, fy: e.focalY - cy, tx: tx.get(), ty: ty.get() });
+    },
     onUpdate: (e) => {
-      scale.set(Math.max(fit * 0.5, Math.min(4, savedScale.get() * e.scale)));
+      const st = p0.get();
+      const s = Math.max(fit * 0.5, Math.min(4, (st.s * e.scale) / st.k));
+      const k = s / st.s;
+      // точка доски, которая была под пальцами в начале, теперь под пальцами сейчас
+      tx.set(e.focalX - cx - (st.fx - st.tx) * k);
+      ty.set(e.focalY - cy - (st.fy - st.ty) * k);
+      scale.set(s);
     },
     onDeactivate: () => {
       savedScale.set(scale.get());
+      pinching.set(false);
+      rebase.set(true);
     },
   });
 
@@ -232,6 +253,7 @@ export default function MapScreen() {
       sx.set(tx.get());
       sy.set(ty.get());
       boardPan.set(false);
+      rebase.set(false);
       scheduleOnRN(pressStart, e.x, e.y);
     },
     onActivate: () => {
@@ -247,7 +269,13 @@ export default function MapScreen() {
         const l = lim.get();
         dx.set(Math.min(l.maxX, Math.max(l.minX, e.translationX / s)));
         dy.set(Math.min(l.maxY, Math.max(l.minY, e.translationY / s)));
-      } else {
+      } else if (!pinching.get()) {
+        // после щипка продолжаем двигать с того места, где доска сейчас, — без рывка
+        if (rebase.get()) {
+          rebase.set(false);
+          sx.set(tx.get() - e.translationX);
+          sy.set(ty.get() - e.translationY);
+        }
         tx.set(sx.get() + e.translationX);
         ty.set(sy.get() + e.translationY);
       }
