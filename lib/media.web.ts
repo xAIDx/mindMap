@@ -57,8 +57,12 @@ function resize(img: HTMLImageElement, maxW: number, maxH = maxW, quality = 0.85
 
 export async function pickMedia(kind: 'images' | 'videos'): Promise<PickedMedia | null> {
   const file = await chooseFile(kind === 'images' ? 'image/*' : 'video/*');
-  if (!file) return null;
-  if (kind === 'videos') {
+  return file ? (await mediaFromFile(file))?.media ?? null : null;
+}
+
+/** файл (выбранный, вставленный через Ctrl+V или перетащенный мышью) → фото или видео для записи */
+export async function mediaFromFile(file: File): Promise<{ kind: 'images' | 'videos'; media: PickedMedia } | null> {
+  if (file.type.startsWith('video/')) {
     if (file.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error(`Видео больше ${MAX_VIDEO_MB} МБ — на ПК пока так нельзя`);
     const uri = await readAsDataUrl(file);
     const size = await new Promise<{ w: number; h: number }>((ok) => {
@@ -67,12 +71,13 @@ export async function pickMedia(kind: 'images' | 'videos'): Promise<PickedMedia 
       v.onerror = () => ok({ w: 16, h: 9 });
       v.src = uri;
     });
-    return { uri, width: size.w, height: size.h };
+    return { kind: 'videos', media: { uri, width: size.w, height: size.h } };
   }
+  if (!file.type.startsWith('image/')) return null;
   const img = await loadImage(await readAsDataUrl(file));
   const big = resize(img, MAX_SIDE);
   const thumb = img.naturalWidth > THUMB_WIDTH * 1.5 ? resize(img, THUMB_WIDTH, 10000, 0.7).uri : undefined;
-  return { uri: big.uri, width: big.width, height: big.height, ...(thumb ? { thumb } : null) };
+  return { kind: 'images', media: { uri: big.uri, width: big.width, height: big.height, ...(thumb ? { thumb } : null) } };
 }
 
 export async function makeThumb(uri: string, width = 0): Promise<string | undefined> {

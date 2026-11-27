@@ -38,30 +38,31 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
         className="absolute z-10 h-5 w-16 rounded-sm"
         style={{ top: -6, backgroundColor: '#FAC775', opacity: 0.7, transform: [{ rotate: '-4deg' }] }}
       />
-      <PressableScale
-        onPress={() => {
-          hapticTap();
-          setOpen(true);
-        }}
-        onLongPress={draw}
-        delayLongPress={350}
-        scaleTo={0.98}
+      {/* рамка-полароид: нажимается только сама картинка (открыть / рисовать), подпись — обычное поле */}
+      <View
         style={{
           width: '100%',
           borderRadius: 8,
-          // рамка-полароид: ночью чуть приглушаем, чтобы не слепила
+          // ночью чуть приглушаем, чтобы не слепила
           backgroundColor: PAPER.dark ? '#DDD7C9' : '#fff',
           padding: 8,
           transform: [{ rotate: block.id % 2 ? '0.6deg' : '-0.6deg' }],
           ...PAPER_SHADOW,
         }}>
-        <View
+        <PressableScale
+          onPress={() => {
+            hapticTap();
+            setOpen(true);
+          }}
+          onLongPress={draw}
+          delayLongPress={350}
+          scaleTo={0.98}
           style={{ width: '100%', aspectRatio: shownRatio, borderRadius: 4, overflow: 'hidden' }}
           onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
           <Image source={{ uri: d.uri }} style={{ flex: 1 }} contentFit="cover" />
           {/* у очень высоких фото карточка обрезана — тогда отметки показываем только на весь экран */}
           {shownRatio === ratio ? <MarksOverlay marks={marks} width={size.w} height={size.h} /> : null}
-        </View>
+        </PressableScale>
         <GrowingTextInput
           value={caption}
           onChangeText={(t) => {
@@ -80,7 +81,7 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
             paddingBottom: 0,
           }}
         />
-      </PressableScale>
+      </View>
       <MediaViewer
         media={open ? { kind: 'image', uri: d.uri, ratio, marks, caption } : null}
         onClose={() => setOpen(false)}

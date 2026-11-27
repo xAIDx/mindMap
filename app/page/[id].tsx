@@ -14,6 +14,7 @@ import { useDebouncedCallback } from '../../hooks/useDebouncedCallback';
 import { useKeyboardScroll } from '../../hooks/useKeyboardScroll';
 import { usePageHousekeeping } from '../../hooks/usePageHousekeeping';
 import { useBlockActions } from '../../hooks/useBlockActions';
+import { usePasteMedia } from '../../hooks/usePasteMedia';
 import { BlockView, focusBlock } from '../../components/BlockView';
 import { PromptDialog } from '../../components/PromptDialog';
 import { AddBlockMenu } from '../../components/AddBlockMenu';
@@ -71,6 +72,8 @@ export default function PageScreen() {
   const actions = useBlockActions({ db, pageId, onTextMerged: bumpText });
   const { setNewBlockId } = actions;
   usePageHousekeeping({ db, pageId, title, blocks: loadedBlocks, tagCount: tags.length, onTextMerged: bumpText });
+  // ПК: Ctrl+V с картинкой или перетащенный файл — сразу фото/видео в запись
+  usePasteMedia(actions.addMediaFile);
 
   // кнопка «отменить» в шапке видна, только когда есть что отменять
   useEffect(() => {

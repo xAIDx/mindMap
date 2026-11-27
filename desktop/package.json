@@ -17,9 +17,25 @@
   "build": {
     "appId": "com.xaidx.mindmap",
     "productName": "mindMap",
-    "files": ["main.js", "icon.png", "app/**/*"],
-    "directories": { "output": "dist" },
-    "win": { "target": ["nsis"], "icon": "icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "shortcutName": "mindMap" }
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "app/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "mindMap"
+    }
   }
 }

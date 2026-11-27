@@ -13,7 +13,7 @@ import {
 } from '../db/blocks';
 import { touchPage } from '../db/pages';
 import { extractUrl, fetchLinkPreview } from '../lib/linkPreview';
-import { pickMedia, removeMedia } from '../lib/media';
+import { pickMedia, removeMedia, type PickedMedia } from '../lib/media';
 import { hapticTap, playSound } from '../lib/feedback';
 import { showMenu } from '../lib/menu';
 import { showToast } from '../lib/toast';
@@ -101,6 +101,14 @@ export function useBlockActions({ db, pageId, onTextMerged }: Options) {
     }
   };
 
+  // Уже готовое фото/видео (вставили через Ctrl+V или перетащили файл на ПК) — блок туда, где курсор
+  const addMediaFile = async (kind: 'images' | 'videos', media: PickedMedia) => {
+    playSound('attach');
+    const mediaId = await insertBlockAfter(db, pageId, focusedId.current, kind === 'images' ? 'image' : 'video', media);
+    focusedId.current = mediaId;
+    touchPage(db, pageId);
+  };
+
   // Кнопка «+» внизу: решаем, что именно добавить
   const onAdd = (kind: AddKind) => {
     if (kind === 'link') openLinkDialog();
@@ -152,6 +160,7 @@ export function useBlockActions({ db, pageId, onTextMerged }: Options) {
     onAdd,
     addLink,
     addLinkAfter,
+    addMediaFile,
     blockMenu,
   };
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -13,6 +13,7 @@ import { coverPattern } from '../lib/cover';
 import { hapticTap, isFeedbackEnabled, playSound, setFeedbackEnabled } from '../lib/feedback';
 import { confirmAction, showMenu } from '../lib/menu';
 import { getThemeMode, setThemeMode, THEME_MODES, type ThemeMode } from '../lib/theme';
+import { getAutoStart, isDesktopApp, setAutoStart } from '../lib/desktop';
 import { canLock, isLockEnabled, setLockEnabled, unlock } from '../lib/lock';
 import { showToast } from '../lib/toast';
 import { FolderShape } from './FolderShape';
@@ -36,6 +37,15 @@ export function SectionsDrawer({ onClose }: Props) {
   const trashCount = useLiveQuery(getTrashCount, [], 0, ['pages']);
   const [theme, setTheme] = useState(getThemeMode());
   const [lock, setLock] = useState(isLockEnabled());
+  // ПК: запускать вместе с Windows (null — не программа для Windows, переключатель не показываем)
+  const [autoStart, setAuto] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (isDesktopApp()) getAutoStart().then(setAuto);
+  }, []);
+  const toggleAutoStart = async () => {
+    hapticTap();
+    setAuto(await setAutoStart(!autoStart));
+  };
 
   const toggleLock = async () => {
     hapticTap();
@@ -227,6 +237,24 @@ export function SectionsDrawer({ onClose }: Props) {
             <View
               className="h-5 w-5 rounded-full"
               style={{ backgroundColor: PAPER.bg, alignSelf: lock ? 'flex-end' : 'flex-start' }}
+            />
+          </View>
+        </Pressable>
+      ) : null}
+
+      {autoStart !== null ? (
+        <Pressable
+          onPress={toggleAutoStart}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: autoStart }}
+          className="mx-5 flex-row items-center justify-between py-3">
+          <Text style={{ color: PAPER.inkSoft }}>Запускать вместе с Windows</Text>
+          <View
+            className="h-6 w-11 justify-center rounded-full px-0.5"
+            style={{ backgroundColor: autoStart ? PAPER.ink : PAPER.line }}>
+            <View
+              className="h-5 w-5 rounded-full"
+              style={{ backgroundColor: PAPER.bg, alignSelf: autoStart ? 'flex-end' : 'flex-start' }}
             />
           </View>
         </Pressable>
