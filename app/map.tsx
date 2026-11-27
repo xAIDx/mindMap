@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import {
   GestureDetector,
@@ -12,16 +13,26 @@ import {
 import Svg, { Circle, G, Image as SvgImage, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getGraph } from '../db/graph';
+import { getSetting, setSetting } from '../db/settings';
 import { useScreenQuery } from '../db/useLiveQuery';
-import { bounds, layoutGraph, type GraphEdge, type GraphNode } from '../lib/graphLayout';
+import { bounds, layoutGraph, type GraphEdge, type GraphNode, type Point } from '../lib/graphLayout';
+import { BOARD_KEY, clampToBox, growBox, parsePositions, serializePositions } from '../lib/boardPositions';
 import { hand, PAPER, textOn } from '../constants/palette';
-import { hapticTap, playSound } from '../lib/feedback';
+import { hapticSoft, hapticTap, playSound } from '../lib/feedback';
+import { showMenu } from '../lib/menu';
 
 const KIND_LABEL = { section: 'Раздел', folder: 'Папка', page: 'Запись', tag: 'Метка' } as const;
+// сколько миллисекунд держать палец на заметке, чтобы её «снять с кнопки»
+const HOLD_MS = 280;
+// запас пробки вокруг заметок, куда их можно утащить
+const BOARD_EXTRA = 320;
 
-// Карта связей: всё содержимое блокнота кружками и линиями.
-// Щипок — масштаб, палец — двигать, нажатие — выделить узел и его соседей, двойное — вписать в экран
+// «Доска детектива»: всё содержимое блокнота заметками на пробке, связи — нитками.
+// Щипок — масштаб, палец — двигать доску, зажать заметку — перетащить её,
+// нажатие — выделить заметку и её соседей, двойное — вписать в экран
 export default function MapScreen() {
+  const db = useSQLiteContext();
+  const navigation = useNavigation();
   const graph = useScreenQuery(getGraph, [], null as Awaited<ReturnType<typeof getGraph>> | null, [
     'folders',
     'pages',
@@ -34,19 +45,40 @@ export default function MapScreen() {
   const [box, setBox] = useState({ w: win.width, h: win.height - 120 });
   const [selected, setSelected] = useState<string | null>(null);
 
+  // раскладка, которую ты сохранил раньше (undefined — ещё читаем из базы)
+  const [saved, setSaved] = useState<Map<string, Point> | undefined>(undefined);
+  useEffect(() => {
+    getSetting(db, BOARD_KEY).then((raw) => setSaved(parsePositions(raw)));
+  }, [db]);
+  // что передвинуто за этот раз (поверх сохранённого)
+  const [moved, setMoved] = useState<Record<string, Point>>({});
+  // заметка, которую сейчас держат пальцем
+  const [lifted, setLifted] = useState<string | null>(null);
+
   const layout = useMemo(() => {
-    if (!graph) return null;
+    if (!graph || !saved) return null;
     // заметки на доске крупнее кружков — раздвигаем раскладку
     const raw = layoutGraph(graph.nodes, graph.edges);
-    const pos = new Map([...raw].map(([id, p]) => [id, { x: p.x * 2, y: p.y * 2 }]));
-    return { pos, b: bounds(pos, 90) };
-  }, [graph]);
+    const pos = new Map<string, Point>();
+    for (const [id, p] of raw) pos.set(id, saved.get(id) ?? { x: p.x * 2, y: p.y * 2 });
+    const content = bounds(pos, 90); // где лежат заметки — по ней вписываем в экран
+    return { pos, content, board: growBox(content, BOARD_EXTRA) }; // board — вся пробка
+  }, [graph, saved]);
 
-  // чтобы вся карта сразу помещалась на экран
-  const fit = layout ? Math.min(box.w / layout.b.width, box.h / layout.b.height, 1.4) : 1;
+  // итоговые места: передвинутые заметки поверх раскладки
+  // (у непередвинутых объект тот же — они не перерисовываются, пока тащишь одну)
+  const pos = useMemo(() => {
+    if (!layout) return null;
+    const m = new Map(layout.pos);
+    for (const [id, p] of Object.entries(moved)) if (m.has(id)) m.set(id, p);
+    return m;
+  }, [layout, moved]);
+
+  // чтобы все заметки сразу помещались на экран
+  const fit = layout ? Math.min(box.w / layout.content.width, box.h / layout.content.height, 1.4) : 1;
 
   const scale = useSharedValue(1);
-  const saved = useSharedValue(1);
+  const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const sx = useSharedValue(0);
@@ -54,61 +86,144 @@ export default function MapScreen() {
   // новая карта или новый размер экрана — вписываем заново
   useEffect(() => {
     scale.set(fit);
-    saved.set(fit);
+    savedScale.set(fit);
     tx.set(0);
     ty.set(0);
-  }, [fit, scale, saved, tx, ty]);
+  }, [fit, scale, savedScale, tx, ty]);
 
-  const pinch = usePinchGesture({
-    onUpdate: (e) => {
-      scale.set(Math.max(fit * 0.5, Math.min(4, saved.get() * e.scale)));
-    },
-    onDeactivate: () => {
-      saved.set(scale.get());
-    },
-  });
-  const pan = usePanGesture({
-    onBegin: () => {
-      sx.set(tx.get());
-      sy.set(ty.get());
-    },
-    onUpdate: (e) => {
-      tx.set(sx.get() + e.translationX);
-      ty.set(sy.get() + e.translationY);
-    },
-  });
-  const doubleTap = useTapGesture({
-    numberOfTaps: 2,
-    onActivate: () => {
-      scale.set(withTiming(fit));
-      saved.set(fit);
-      tx.set(withTiming(0));
-      ty.set(withTiming(0));
-    },
-  });
-  // одиночное нажатие: какой узел под пальцем (считаем сами — карта сдвинута и увеличена)
-  const tap = useTapGesture({
-    runOnJS: true,
-    onActivate: (e) => {
-      if (!layout || !graph) return;
+  // точка на экране → координаты на доске (доска сдвинута и увеличена)
+  const toBoard = useCallback(
+    (x: number, y: number) => {
+      if (!layout) return { x: 0, y: 0 };
       const s = scale.get();
-      const gx = (e.x - box.w / 2 - tx.get()) / s + layout.b.width / 2 + layout.b.minX;
-      const gy = (e.y - box.h / 2 - ty.get()) / s + layout.b.height / 2 + layout.b.minY;
+      const b = layout.board;
+      return {
+        x: (x - box.w / 2 - tx.get()) / s + b.width / 2 + b.minX,
+        y: (y - box.h / 2 - ty.get()) / s + b.height / 2 + b.minY,
+      };
+    },
+    [layout, box, scale, tx, ty]
+  );
+
+  // какая заметка под пальцем (ближайшая к центру, если их несколько)
+  const hitTest = useCallback(
+    (x: number, y: number): GraphNode | null => {
+      if (!graph || !pos) return null;
+      const g = toBoard(x, y);
+      const pad = 10 / scale.get();
       let best: GraphNode | null = null;
       let bestD = Infinity;
       for (const n of graph.nodes) {
-        const p = layout.pos.get(n.id)!;
+        const p = pos.get(n.id);
+        if (!p) continue;
         const { w, h } = noteSize(n);
-        const pad = 10 / s;
-        if (Math.abs(p.x - gx) > w / 2 + pad || Math.abs(p.y - gy) > h / 2 + pad) continue;
-        const d = Math.hypot(p.x - gx, p.y - gy);
+        if (Math.abs(p.x - g.x) > w / 2 + pad || Math.abs(p.y - g.y) > h / 2 + pad) continue;
+        const d = Math.hypot(p.x - g.x, p.y - g.y);
         if (d < bestD) {
           best = n;
           bestD = d;
         }
       }
+      return best;
+    },
+    [graph, pos, toBoard, scale]
+  );
+
+  // запоминаем всю доску целиком — после этого она больше не перекладывается сама
+  const persist = useCallback(
+    (all: Map<string, Point>) => {
+      setSetting(db, BOARD_KEY, serializePositions(all));
+    },
+    [db]
+  );
+
+  // перетаскивание заметки: держим в ref, чтобы не зависеть от перерисовок
+  const drag = useRef<{ id: string; start: Point; last: Point } | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const posRef = useRef(pos);
+  useEffect(() => {
+    posRef.current = pos;
+  });
+  const stopHold = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+
+  const pinch = usePinchGesture({
+    onUpdate: (e) => {
+      scale.set(Math.max(fit * 0.5, Math.min(4, savedScale.get() * e.scale)));
+    },
+    onDeactivate: () => {
+      savedScale.set(scale.get());
+    },
+  });
+
+  const pan = usePanGesture({
+    runOnJS: true,
+    onBegin: (e) => {
+      sx.set(tx.get());
+      sy.set(ty.get());
+      // палец лёг на заметку — если подержать, она «снимается» и едет за пальцем
+      const hit = hitTest(e.x, e.y);
+      stopHold();
+      if (!hit) return;
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null;
+        const p = posRef.current?.get(hit.id);
+        if (!p) return;
+        drag.current = { id: hit.id, start: p, last: p };
+        hapticSoft();
+        setLifted(hit.id);
+        setSelected(hit.id);
+      }, HOLD_MS);
+    },
+    onActivate: () => {
+      // палец поехал раньше, чем заметка снялась, — значит двигаем доску
+      if (!drag.current) stopHold();
+    },
+    onUpdate: (e) => {
+      const d = drag.current;
+      if (d && layout) {
+        const s = scale.get();
+        const p = clampToBox({ x: d.start.x + e.translationX / s, y: d.start.y + e.translationY / s }, layout.board);
+        d.last = p;
+        setMoved((m) => ({ ...m, [d.id]: p }));
+      } else {
+        tx.set(sx.get() + e.translationX);
+        ty.set(sy.get() + e.translationY);
+      }
+    },
+    onFinalize: () => {
+      stopHold();
+      const d = drag.current;
+      if (d) {
+        drag.current = null;
+        setLifted(null);
+        playSound('tap');
+        if (posRef.current) {
+          const all = new Map(posRef.current);
+          all.set(d.id, d.last);
+          persist(all);
+        }
+      }
+    },
+  });
+
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    onActivate: () => {
+      scale.set(withTiming(fit));
+      savedScale.set(fit);
+      tx.set(withTiming(0));
+      ty.set(withTiming(0));
+    },
+  });
+  // одиночное нажатие — выделить заметку
+  const tap = useTapGesture({
+    runOnJS: true,
+    onActivate: (e) => {
       hapticTap();
-      setSelected(best?.id ?? null);
+      setSelected(hitTest(e.x, e.y)?.id ?? null);
     },
   });
   const gesture = useSimultaneousGestures(pinch, pan, doubleTap, tap);
@@ -117,7 +232,38 @@ export default function MapScreen() {
     transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: scale.get() }],
   }));
 
-  // соседи выделенного узла — их подсвечиваем, остальное приглушаем
+  // «Разложить заново»: забываем, куда ты двигал заметки
+  const hasCustom = (saved?.size ?? 0) > 0 || Object.keys(moved).length > 0;
+  const resetBoard = useCallback(() => {
+    showMenu({
+      title: 'Разложить доску заново?',
+      message: 'Заметки вернутся на места, которые приложение выбирает само.',
+      actions: [
+        {
+          label: 'Разложить',
+          destructive: true,
+          onPress: () => {
+            setSetting(db, BOARD_KEY, '');
+            setMoved({});
+            setSaved(new Map());
+          },
+        },
+      ],
+    });
+  }, [db]);
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: hasCustom
+        ? () => (
+            <Pressable onPress={resetBoard} hitSlop={10} accessibilityRole="button" accessibilityLabel="Разложить заново">
+              <Text style={{ color: PAPER.inkSoft, fontSize: 14 }}>↺ Разложить</Text>
+            </Pressable>
+          )
+        : undefined,
+    });
+  }, [navigation, hasCustom, resetBoard]);
+
+  // соседи выделенной заметки — их подсвечиваем, остальное приглушаем
   const near = useMemo(() => {
     if (!selected || !graph) return null;
     const set = new Set([selected]);
@@ -130,6 +276,12 @@ export default function MapScreen() {
 
   const sel = selected && graph ? graph.nodes.find((n) => n.id === selected) : null;
   const nodeById = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
+  // заметку, которую держишь, рисуем последней — она поверх остальных
+  const ordered = useMemo(() => {
+    const list = graph?.nodes ?? [];
+    if (!lifted) return list;
+    return [...list.filter((n) => n.id !== lifted), ...list.filter((n) => n.id === lifted)];
+  }, [graph, lifted]);
 
   const open = (n: GraphNode) => {
     playSound('flip');
@@ -150,44 +302,45 @@ export default function MapScreen() {
     );
   }
 
+  const b = layout?.board;
   return (
     <View style={{ flex: 1, backgroundColor: cork() }}>
       <GestureDetector gesture={gesture}>
         <View
           style={{ flex: 1, overflow: 'hidden' }}
           onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-          {layout && graph ? (
+          {b && pos && graph ? (
             <Animated.View
               style={[
                 {
                   position: 'absolute',
-                  width: layout.b.width,
-                  height: layout.b.height,
-                  left: (box.w - layout.b.width) / 2,
-                  top: (box.h - layout.b.height) / 2,
+                  width: b.width,
+                  height: b.height,
+                  left: (box.w - b.width) / 2,
+                  top: (box.h - b.height) / 2,
                 },
                 style,
               ]}>
-              <Svg
-                width={layout.b.width}
-                height={layout.b.height}
-                viewBox={`${layout.b.minX} ${layout.b.minY} ${layout.b.width} ${layout.b.height}`}>
-                <CorkSpeckles b={layout.b} />
+              <Svg width={b.width} height={b.height} viewBox={`${b.minX} ${b.minY} ${b.width} ${b.height}`}>
+                <CorkSpeckles b={b} />
                 {graph.edges.map((e, i) => (
                   <EdgeLine
                     key={i}
-                    e={e}
-                    nodes={nodeById}
-                    layout={layout.pos}
+                    kind={e.kind}
+                    na={nodeById.get(e.a)}
+                    nb={nodeById.get(e.b)}
+                    pa={pos.get(e.a)}
+                    pb={pos.get(e.b)}
                     dim={!!near && !(near.has(e.a) && near.has(e.b))}
                   />
                 ))}
-                {graph.nodes.map((n) => (
+                {ordered.map((n) => (
                   <Node
                     key={n.id}
                     n={n}
-                    p={layout.pos.get(n.id)!}
+                    p={pos.get(n.id)!}
                     selected={n.id === selected}
+                    lifted={n.id === lifted}
                     dim={!!near && !near.has(n.id)}
                   />
                 ))}
@@ -235,7 +388,7 @@ export default function MapScreen() {
           </>
         ) : (
           <Text style={{ color: PAPER.inkSoft, fontSize: 13, flex: 1, textAlign: 'center' }}>
-            Нажми на заметку · щипок — масштаб · двойное нажатие — вписать
+            Нажми на заметку · зажми — перетащить · двойное нажатие — вписать
           </Text>
         )}
       </View>
@@ -295,40 +448,41 @@ function CorkSpeckles({ b }: { b: { minX: number; minY: number; width: number; h
   );
 }
 
-function EdgeLine({
-  e,
-  nodes,
-  layout,
+// нитка между двумя заметками (memo — пока тащишь одну, остальные нитки не перерисовываются)
+const EdgeLine = memo(function EdgeLine({
+  kind,
+  na,
+  nb,
+  pa,
+  pb,
   dim,
 }: {
-  e: GraphEdge;
-  nodes: Map<string, GraphNode>;
-  layout: Map<string, { x: number; y: number }>;
+  kind: GraphEdge['kind'];
+  na?: GraphNode;
+  nb?: GraphNode;
+  pa?: Point;
+  pb?: Point;
   dim: boolean;
 }) {
-  const na = nodes.get(e.a);
-  const nb = nodes.get(e.b);
-  const pa = layout.get(e.a);
-  const pb = layout.get(e.b);
   if (!na || !nb || !pa || !pb) return null;
   // нить натянута между кнопками и чуть провисает
   const a = pinAt(na, pa);
   const b = pinAt(nb, pb);
   const sag = Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.08);
   const d = `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`;
-  const color = e.kind === 'link' ? '#2F6FB5' : '#B3261E';
+  const color = kind === 'link' ? '#2F6FB5' : '#B3261E';
   return (
     <Path
       d={d}
       fill="none"
       stroke={color}
-      strokeWidth={e.kind === 'tag' ? 1.2 : 2}
-      strokeDasharray={e.kind === 'tag' ? '5 4' : undefined}
-      strokeOpacity={dim ? 0.12 : e.kind === 'tag' ? 0.6 : 0.9}
+      strokeWidth={kind === 'tag' ? 1.2 : 2}
+      strokeDasharray={kind === 'tag' ? '5 4' : undefined}
+      strokeOpacity={dim ? 0.12 : kind === 'tag' ? 0.6 : 0.9}
       strokeLinecap="round"
     />
   );
-}
+});
 
 // подпись в две строки (в SVG текст сам не переносится)
 function twoLines(text: string, max: number) {
@@ -339,7 +493,20 @@ function twoLines(text: string, max: number) {
   return [text.slice(0, i).trim(), rest.length > max ? rest.slice(0, max - 1) + '…' : rest];
 }
 
-function Node({ n, p, selected, dim }: { n: GraphNode; p: { x: number; y: number }; selected: boolean; dim: boolean }) {
+// одна заметка на доске (memo — перерисовывается, только если поменялась она сама)
+const Node = memo(function Node({
+  n,
+  p,
+  selected,
+  lifted,
+  dim,
+}: {
+  n: GraphNode;
+  p: Point;
+  selected: boolean;
+  lifted: boolean;
+  dim: boolean;
+}) {
   const { w, h } = noteSize(n);
   const x = p.x - w / 2;
   const y = p.y - h / 2;
@@ -425,10 +592,17 @@ function Node({ n, p, selected, dim }: { n: GraphNode; p: { x: number; y: number
   }
 
   return (
-    <G opacity={dim ? 0.3 : 1}>
-      <G rotation={tilt(n.id)} originX={p.x} originY={p.y}>
-        {/* тень под заметкой */}
-        <Rect x={x + 2} y={y + 3} width={w} height={h} fill="#000" fillOpacity={0.18} />
+    <G opacity={dim && !lifted ? 0.3 : 1}>
+      {/* снятая с кнопки заметка чуть больше, ровнее и с длинной тенью — «висит» над доской */}
+      <G rotation={lifted ? tilt(n.id) / 3 : tilt(n.id)} originX={p.x} originY={p.y} scale={lifted ? 1.08 : 1}>
+        <Rect
+          x={x + (lifted ? 6 : 2)}
+          y={y + (lifted ? 10 : 3)}
+          width={w}
+          height={h}
+          fill="#000"
+          fillOpacity={lifted ? 0.28 : 0.18}
+        />
         {selected ? (
           <Rect x={x - 5} y={y - 5} width={w + 10} height={h + 10} fill="none" stroke="#FAC775" strokeWidth={4} />
         ) : null}
@@ -440,4 +614,4 @@ function Node({ n, p, selected, dim }: { n: GraphNode; p: { x: number; y: number
       <Circle cx={pin.x - 2} cy={pin.y - 2} r={2} fill="#F09595" />
     </G>
   );
-}
+});
