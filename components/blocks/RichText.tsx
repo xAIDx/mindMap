@@ -14,7 +14,7 @@ type Props = {
 type TextLayoutLine = { x: number; y: number; width: number; height: number; text: string };
 
 // сдвиг строк внутри пункта: ширина кружка с номером + промежуток
-const ITEM_INDENT = 34;
+const ITEM_INDENT = 36;
 
 // Красивый показ текста записи (только чтение). По нажатию — курсор туда, куда нажали
 export function RichText({ text, baseStyle, onTap }: Props) {
@@ -101,16 +101,28 @@ function RichRow({
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
           <View
             style={{
-              width: 26,
-              height: 26,
-              marginTop: 0,
-              borderRadius: 13,
+              width: 28,
+              height: 28,
+              marginTop: -1,
+              borderRadius: 14,
               borderWidth: 1.5,
               borderColor: PAPER.ink,
               alignItems: 'center',
               justifyContent: 'center',
             }}>
-            <Text style={{ color: PAPER.ink, fontFamily: hand(18).fontFamily, fontSize: 17, lineHeight: 20 }}>
+            {/* у рукописного шрифта высокие хвостики — даём строке запас, чтобы цифру не срезало */}
+            <Text
+              style={{
+                color: PAPER.ink,
+                fontFamily: hand(18).fontFamily,
+                fontSize: 16,
+                lineHeight: 26,
+                height: 26,
+                textAlign: 'center',
+                textAlignVertical: 'center',
+                includeFontPadding: false,
+                paddingHorizontal: 3,
+              }}>
               {line.num}
             </Text>
           </View>
