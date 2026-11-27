@@ -81,7 +81,8 @@
         {
           "url": "https://sentry.io/",
           "project": "react-native",
-          "organization": "aid-5y"
+          "organization": "aid-5y",
+          "disableAutoUpload": true
         }
       ]
     ],
