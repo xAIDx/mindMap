@@ -23,6 +23,7 @@ import { FONT, hand, PAPER } from '../constants/palette';
 import { getThemeVersion, parseThemeMode, setThemeMode, subscribeTheme } from '../lib/theme';
 import { setLockEnabled } from '../lib/lock';
 import { LockGate } from '../components/LockGate';
+import { ShareWatcher } from '../components/ShareWatcher';
 import * as Sentry from '@sentry/react-native';
 
 Sentry.init({
@@ -138,6 +139,8 @@ function AppShell() {
         <Stack.Screen name="sync" options={{ title: 'Синхронизация' }} />
       </Stack>
       <SideDrawer />
+      {/* «Поделиться» из других приложений: открыть «Куда сохранить?» */}
+      <ShareWatcher />
       <ToastHost />
       <MenuHost />
       {/* плавающее окно «▶ Запустить» из блоков кода */}
