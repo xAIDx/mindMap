@@ -204,3 +204,8 @@ export function linksIn(text: string): string[] {
   while ((m = re.exec(text))) out.push(m[1].trim());
   return out;
 }
+
+/** Убрать значки жирного (**текст** и __текст__) — для вставки текста из чатов и сайтов */
+export function stripBold(text: string): string {
+  return text.replace(/\*\*([\s\S]+?)\*\*/g, '$1').replace(/__([^_\n]+?)__/g, '$1');
+}
