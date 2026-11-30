@@ -7,6 +7,7 @@ import { PAPER } from '../../constants/palette';
 import { extractUrl } from '../../lib/linkPreview';
 import { clearUndoTarget, setUndoTarget } from '../../lib/undo';
 import { continueList, hasRich } from '../../lib/richText';
+import { cutAt, splitters } from '../../lib/blockSplit';
 import { RichText } from './RichText';
 import { openLinkedPage } from '../../lib/links';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -89,6 +90,22 @@ export function TextBlock({
     setText(t);
     save(t);
   };
+
+  // где стоит курсор — там режем абзац, если через «+» добавляют блок посреди текста
+  const caret = useRef<number | null>(null);
+  useEffect(() => {
+    splitters.set(block.id, () => {
+      const cut = cutAt(text, caret.current);
+      if (!cut) return null;
+      caret.current = null;
+      update(cut.before);
+      onChange({ text: cut.before }); // сразу, не дожидаясь паузы
+      return cut.after;
+    });
+    return () => {
+      splitters.delete(block.id);
+    };
+  });
 
   // чтобы абзац можно было открыть для письма снаружи
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -205,6 +222,7 @@ export function TextBlock({
       selection={sel}
       onSelectionChange={(e) => {
         if (sel) setSel(undefined);
+        caret.current = e.nativeEvent.selection.start;
         atEnd.current = e.nativeEvent.selection.end >= text.length;
       }}
       onContentSizeChange={(e) => {

@@ -19,6 +19,7 @@ import { showMenu } from '../lib/menu';
 import { showToast } from '../lib/toast';
 import type { AddKind } from '../components/AddBlockMenu';
 import { NEW_TABLE } from '../lib/table';
+import { splitAtCaret } from '../lib/blockSplit';
 
 // Блоки, которые создаются сразу пустыми
 type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code' | 'table';
@@ -50,10 +51,23 @@ export function useBlockActions({ db, pageId, onTextMerged }: Options) {
   const [dialog, setDialog] = useState<'tag' | 'link' | null>(null);
   const [linkInitial, setLinkInitial] = useState('');
 
+  // Новый блок — туда, где курсор. Если курсор посреди абзаца, абзац режется:
+  // текст до курсора, новый блок, текст после курсора.
+  const insertHere = async <T extends Parameters<typeof insertBlockAfter>[3]>(
+    type: T,
+    data: Parameters<typeof insertBlockAfter<T>>[4]
+  ) => {
+    const at = focusedId.current;
+    const rest = at != null ? splitAtCaret(at) : null;
+    const id = await insertBlockAfter(db, pageId, at, type, data);
+    if (rest) await insertBlockAfter(db, pageId, id, 'text', { text: rest });
+    return id;
+  };
+
   const add = async (type: SimpleType) => {
     playSound('pencil');
     hapticTap();
-    const blockId = await insertBlockAfter(db, pageId, focusedId.current, type, NEW_BLOCK[type]);
+    const blockId = await insertHere(type, NEW_BLOCK[type]);
     focusedId.current = blockId;
     setNewBlockId(blockId);
     touchPage(db, pageId);
@@ -92,7 +106,7 @@ export function useBlockActions({ db, pageId, onTextMerged }: Options) {
       const media = await pickMedia(kind);
       if (media) {
         playSound('attach');
-        const mediaId = await insertBlockAfter(db, pageId, focusedId.current, kind === 'images' ? 'image' : 'video', media);
+        const mediaId = await insertHere(kind === 'images' ? 'image' : 'video', media);
         focusedId.current = mediaId;
         touchPage(db, pageId);
       }
@@ -106,7 +120,7 @@ export function useBlockActions({ db, pageId, onTextMerged }: Options) {
   // Уже готовое фото/видео (вставили через Ctrl+V или перетащили файл на ПК) — блок туда, где курсор
   const addMediaFile = async (kind: 'images' | 'videos', media: PickedMedia) => {
     playSound('attach');
-    const mediaId = await insertBlockAfter(db, pageId, focusedId.current, kind === 'images' ? 'image' : 'video', media);
+    const mediaId = await insertHere(kind === 'images' ? 'image' : 'video', media);
     focusedId.current = mediaId;
     touchPage(db, pageId);
   };

@@ -20,6 +20,7 @@ import { extractUrl } from '../../lib/linkPreview';
 import { clearUndoTarget, setUndoTarget } from '../../lib/undo';
 import { continueList, hasRich, stripBold } from '../../lib/richText';
 import { openLinkedPage } from '../../lib/links';
+import { cutAt, splitters } from '../../lib/blockSplit';
 import { GrowingTextInput } from '../GrowingTextInput';
 import { RichText } from './RichText';
 import type { InnerProps } from './types';
@@ -120,6 +121,24 @@ export function TextBlock({
     };
   }, [block.id]);
 
+  // где был курсор, когда ушли из поля (нажали «+») — там режем абзац для нового блока
+  const lastCaret = useRef<number | null>(null);
+  useEffect(() => {
+    splitters.set(block.id, () => {
+      const el = fieldRef.current as unknown as Area | null;
+      const pos = el && document.activeElement === el ? el.selectionStart : lastCaret.current;
+      const cut = cutAt(textRef.current, pos);
+      if (!cut) return null;
+      lastCaret.current = null;
+      update(cut.before);
+      onChange({ text: cut.before }); // сразу, не дожидаясь паузы
+      return cut.after;
+    });
+    return () => {
+      splitters.delete(block.id);
+    };
+  });
+
   // вставили ссылку прямо в текст — убираем её и делаем карточку
   const pastedLink = (prev: string, next: string) => {
     if (!onPasteLink || next.length - prev.length <= 6) return null;
@@ -170,6 +189,8 @@ export function TextBlock({
             onFocus?.();
           }}
           onBlur={() => {
+            const el = fieldRef.current as unknown as Area | null;
+            lastCaret.current = el ? el.selectionStart : null;
             setEditing(false);
             clearUndoTarget(undo);
             if (!textRef.current.trim()) onEmptyBlur?.();
