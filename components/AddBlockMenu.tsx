@@ -11,18 +11,20 @@ import {
   ListChecks,
   Plus,
   StickyNote,
+  Table2,
   type LucideIcon,
 } from 'lucide-react-native';
 import { hand, PAPER, PAPER_SHADOW } from '../constants/palette';
 import { hapticTap } from '../lib/feedback';
 import { PressableScale } from './PressableScale';
 
-export type AddKind = 'text' | 'heading' | 'sticker' | 'checklist' | 'link' | 'image' | 'video' | 'code';
+export type AddKind = 'text' | 'heading' | 'sticker' | 'checklist' | 'link' | 'image' | 'video' | 'code' | 'table';
 
 const ITEMS: { kind: AddKind; label: string; Icon: LucideIcon; bg: string; fg: string }[] = [
   { kind: 'heading', label: 'Заголовок', Icon: Heading1, bg: '#E6E3D9', fg: '#2C2C2A' },
   { kind: 'sticker', label: 'Стикер', Icon: StickyNote, bg: '#FAEEDA', fg: '#854F0B' },
   { kind: 'checklist', label: 'Список', Icon: ListChecks, bg: '#E1F5EE', fg: '#0F6E56' },
+  { kind: 'table', label: 'Таблица', Icon: Table2, bg: '#F1EFE8', fg: '#5F5E5A' },
   { kind: 'link', label: 'Ссылка', Icon: Link, bg: '#E6F1FB', fg: '#185FA5' },
   { kind: 'image', label: 'Фото', Icon: ImageIcon, bg: '#FAECE7', fg: '#993C1D' },
   { kind: 'video', label: 'Видео', Icon: Clapperboard, bg: '#FBEAF0', fg: '#993556' },

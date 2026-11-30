@@ -18,15 +18,17 @@ import { hapticTap, playSound } from '../lib/feedback';
 import { showMenu } from '../lib/menu';
 import { showToast } from '../lib/toast';
 import type { AddKind } from '../components/AddBlockMenu';
+import { NEW_TABLE } from '../lib/table';
 
 // Блоки, которые создаются сразу пустыми
-type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code';
+type SimpleType = 'text' | 'heading' | 'sticker' | 'checklist' | 'code' | 'table';
 const NEW_BLOCK: { [K in SimpleType]: BlockData[K] } = {
   text: { text: '' },
   heading: { text: '' },
   sticker: { text: '', color: '#FAC775' },
   checklist: { items: [{ text: '', done: false }] },
   code: { code: '', lang: 'js' },
+  table: NEW_TABLE,
 };
 
 type Options = {

@@ -9,7 +9,8 @@ export type BlockType =
   | 'link'
   | 'image'
   | 'video'
-  | 'code';
+  | 'code'
+  | 'table';
 
 export type ChecklistItem = { text: string; done: boolean };
 
@@ -24,6 +25,8 @@ export type BlockData = {
   image: { uri: string; width: number; height: number; marks?: Mark[]; /** уменьшенная копия для карточек */ thumb?: string; /** подпись под фото */ caption?: string };
   video: { uri: string; width: number; height: number };
   code: { code: string; lang: string };
+  /** таблица: строки из ячеек, первая строка — заголовок */
+  table: { rows: string[][] };
 };
 
 export type Block = {

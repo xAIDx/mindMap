@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { shareTextFile } from './shareFile';
+import { normalizeTable, tableToMarkdown } from './table';
 import { getBlocks, parseBlock, type Block } from '../db/blocks';
 import { getPage } from '../db/pages';
 import { getPageTags } from '../db/tags';
@@ -30,6 +31,8 @@ export function blockToMarkdown(b: Block): string {
       const d = parseBlock<'code'>(b);
       return '```' + (d.lang ?? '') + '\n' + (d.code ?? '') + '\n```';
     }
+    case 'table':
+      return tableToMarkdown(normalizeTable(parseBlock<'table'>(b)));
     default:
       return '';
   }

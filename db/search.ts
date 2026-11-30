@@ -18,8 +18,13 @@ function blockText(json: string) {
   try {
     const d = JSON.parse(json);
     const parts: string[] = [];
-    for (const k of ['text', 'title', 'author', 'site', 'code', 'caption']) if (typeof d[k] === 'string') parts.push(d[k]);
+    for (const k of ['text', 'title', 'author', 'site', 'code', 'caption'])
+      if (typeof d[k] === 'string') parts.push(d[k]);
     if (Array.isArray(d.items)) for (const it of d.items) if (it?.text) parts.push(it.text);
+    // ячейки таблицы тоже ищутся
+    if (Array.isArray(d.rows))
+      for (const row of d.rows)
+        if (Array.isArray(row)) parts.push(...row.filter((c: unknown) => typeof c === 'string'));
     return parts.join(' ');
   } catch {
     return '';
@@ -37,7 +42,12 @@ export async function getSearchIndex(db: SQLiteDatabase): Promise<SearchIndex> {
   const pages = rows.map(({ body, ...p }) => ({
     ...p,
     haystack: normalize(
-      [p.title, p.folder_name, p.tags ?? '', ...(body ? body.split('\x1e').map(blockText) : [])].join(' ')
+      [
+        p.title,
+        p.folder_name,
+        p.tags ?? '',
+        ...(body ? body.split('\x1e').map(blockText) : []),
+      ].join(' ')
     ),
   }));
   const [sections, folders] = await Promise.all([getSections(db), getAllFolders(db)]);
@@ -98,13 +108,21 @@ export async function setupFts(db: SQLiteDatabase) {
 
 // Переиндексировать записи, которые менялись с прошлого поиска
 async function reindexDirty(db: SQLiteDatabase) {
-  const dirty = await db.getAllAsync<{ page_id: number }>('SELECT page_id FROM search_dirty LIMIT 500');
+  const dirty = await db.getAllAsync<{ page_id: number }>(
+    'SELECT page_id FROM search_dirty LIMIT 500'
+  );
   if (!dirty.length) return;
   const ids = dirty.map((d) => d.page_id);
   const list = ids.join(',');
   // сначала снимаем пометку: если запись поменяют прямо сейчас, триггер пометит её снова
   await db.execAsync(`DELETE FROM search_dirty WHERE page_id IN (${list})`);
-  const rows = await db.getAllAsync<{ id: number; title: string; folder: string; tags: string | null; body: string | null }>(
+  const rows = await db.getAllAsync<{
+    id: number;
+    title: string;
+    folder: string;
+    tags: string | null;
+    body: string | null;
+  }>(
     `SELECT p.id, p.title, f.name AS folder,
        (SELECT GROUP_CONCAT(t.name, ' ') FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.page_id = p.id) AS tags,
        (SELECT GROUP_CONCAT(b.content, char(30)) FROM blocks b WHERE b.page_id = p.id) AS body
@@ -114,8 +132,17 @@ async function reindexDirty(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`DELETE FROM search_fts WHERE rowid IN (${list})`);
     for (const r of rows) {
-      const text = [r.title, r.folder, r.tags ?? '', ...(r.body ? r.body.split('\x1e').map(blockText) : [])].join(' ');
-      await db.runAsync('INSERT INTO search_fts (rowid, body) VALUES (?, ?)', r.id, normalize(text));
+      const text = [
+        r.title,
+        r.folder,
+        r.tags ?? '',
+        ...(r.body ? r.body.split('\x1e').map(blockText) : []),
+      ].join(' ');
+      await db.runAsync(
+        'INSERT INTO search_fts (rowid, body) VALUES (?, ?)',
+        r.id,
+        normalize(text)
+      );
     }
   });
   if (dirty.length === 500) await reindexDirty(db);
@@ -131,7 +158,11 @@ export function ftsQuery(query: string) {
 }
 
 // Поиск для главного экрана: записи — через FTS (если вдруг недоступен — старым способом), разделы и папки — в JS
-export type SearchResults = { pages: PageWithFolder[]; sections: Folder[]; folders: FolderWithSection[] };
+export type SearchResults = {
+  pages: PageWithFolder[];
+  sections: Folder[];
+  folders: FolderWithSection[];
+};
 
 export async function searchAll(db: SQLiteDatabase, query: string): Promise<SearchResults> {
   const match = ftsQuery(query);

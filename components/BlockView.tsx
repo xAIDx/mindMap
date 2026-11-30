@@ -6,6 +6,7 @@ import { PAPER } from '../constants/palette';
 import { focusers, TextBlock } from './blocks/TextBlock';
 import { ChecklistBlock, HeadingBlock, LinkBlock, StickerBlock } from './blocks/SimpleBlocks';
 import { ImageBlock, VideoBlock } from './blocks/MediaBlocks';
+import { TableBlock } from './blocks/TableBlock';
 import { CodeBlock } from './blocks/CodeBlock';
 type Props = {
   block: Block;
@@ -74,6 +75,7 @@ export function BlockView({
         {block.type === 'image' && <ImageBlock block={block} onChange={onChange} />}
         {block.type === 'video' && <VideoBlock block={block} />}
         {block.type === 'code' && <CodeBlock {...p} />}
+        {block.type === 'table' && <TableBlock {...p} />}
       </View>
       {/* у текста нет меню — это просто страница, а не отдельный блок */}
       {block.type !== 'text' ? (
