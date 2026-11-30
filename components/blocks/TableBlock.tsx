@@ -54,6 +54,11 @@ export function TableBlock({ block, autoFocus, onChange, onFocus }: InnerProps) 
   const cols = table.rows[0]?.length ?? 1;
   const rows = table.rows.length;
 
+  // Одинаковая ширина у всех ячеек столбца: делим ширину блока поровну,
+  // но не уже COL_W — тогда таблица листается вбок. Длинный текст переносится внутри ячейки.
+  const [boxW, setBoxW] = useState(0);
+  const colW = Math.max(COL_W, boxW > 0 ? Math.floor((boxW - 2) / cols) : COL_W);
+
   // ПК: правый клик по ячейке открывает наше меню вместо меню браузера
   const boxRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -82,13 +87,11 @@ export function TableBlock({ block, autoFocus, onChange, onFocus }: InnerProps) 
         borderColor: PAPER.line,
         overflow: 'hidden',
         ...PAPER_SHADOW,
-      }}>
+      }}
+      onLayout={(e) => setBoxW(e.nativeEvent.layout.width)}>
       {/* столбцы растягиваются на всю ширину; если не помещаются — таблица листается вбок */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={{ flex: 1 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View>
           {table.rows.map((row, r) => (
             <View
               key={r}
@@ -106,8 +109,7 @@ export function TableBlock({ block, autoFocus, onChange, onFocus }: InnerProps) 
                     // ПК: по этим меткам меню правого клика узнаёт ячейку
                     {...(WEB ? { dataSet: { r, c } } : null)}
                     style={{
-                      flex: 1,
-                      minWidth: COL_W,
+                      width: colW,
                       borderLeftWidth: c === 0 ? 0 : 1,
                       borderColor: PAPER.line,
                       backgroundColor: here ? 'rgba(250,199,117,0.18)' : undefined,
