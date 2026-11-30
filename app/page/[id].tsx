@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Platform, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -28,6 +28,7 @@ import { shareAsMarkdown } from '../../lib/exportMarkdown';
 import { runUndo, setUndoListener } from '../../lib/undo';
 import { hapticSoft, hapticTap, playSound } from '../../lib/feedback';
 import { showToast } from '../../lib/toast';
+import { expandRows, groupPhotoRows } from '../../lib/photoRows';
 
 // прокрутка, которой можно управлять из анимаций (для автопрокрутки при перетаскивании)
 const AnimatedScroll = Animated.createAnimatedComponent(GHScrollView);
@@ -58,6 +59,10 @@ export default function PageScreen() {
     ['folders']
   );
   const lastBlock = blocks[blocks.length - 1];
+  // ПК с широким окном: фото подряд — по два в ряд (на телефоне — как раньше, друг под другом)
+  const { width: winW } = useWindowDimensions();
+  const perRow = Platform.OS === 'web' && winW >= 760 ? 2 : 1;
+  const rows = useMemo(() => groupPhotoRows(loadedBlocks ?? [], perRow), [loadedBlocks, perRow]);
 
   // --- состояние экрана ---
   const [title, setTitle] = useState('');
@@ -151,8 +156,8 @@ export default function PageScreen() {
 
             {/* блоки записи; всё, кроме текста, можно перетаскивать */}
             <SortableBlocks
-              items={blocks}
-              canDrag={(b) => b.type !== 'text'}
+              items={rows}
+              canDrag={(r) => r.blocks.length > 1 || r.blocks[0].type !== 'text'}
               scrollRef={scrollRef}
               scrollY={scrollY}
               onDragChange={setDragging}
@@ -160,33 +165,46 @@ export default function PageScreen() {
                 Keyboard.dismiss();
                 hapticSoft();
               }}
-              onReorder={(ids) => {
+              onReorder={(rowIds) => {
                 playSound('tap');
-                setBlockOrder(db, ids);
+                setBlockOrder(db, expandRows(rowIds, rows));
                 touchPage(db, pageId);
               }}
-              renderItem={(b) => (
-                <BlockView
-                  key={b.type === 'text' ? `${b.id}-${textRev}` : b.id}
-                  block={b}
-                  autoFocus={b.id === actions.newBlockId}
-                  onChange={(data) => {
-                    updateBlock(db, b.id, data);
-                    touchPage(db, pageId);
-                  }}
-                  onMenu={() => actions.blockMenu(b)}
-                  onFocus={() => {
-                    actions.focusedId.current = b.id;
-                  }}
-                  onPasteLink={(url) => actions.addLinkAfter(b.id, url)}
-                  onCaret={ensureVisible}
-                  isLast={lastBlock?.id === b.id}
-                  onEmptyBlur={() => {
-                    // пустой абзац посреди записи не нужен — убираем (последний оставляем для письма)
-                    if (lastBlock && lastBlock.id !== b.id) deleteBlock(db, b.id);
-                  }}
-                />
-              )}
+              renderItem={(row) => {
+                const one = (b: Block) => (
+                    <BlockView
+                      key={b.type === 'text' ? `${b.id}-${textRev}` : b.id}
+                      block={b}
+                      autoFocus={b.id === actions.newBlockId}
+                      onChange={(data) => {
+                        updateBlock(db, b.id, data);
+                        touchPage(db, pageId);
+                      }}
+                      onMenu={() => actions.blockMenu(b)}
+                      onFocus={() => {
+                        actions.focusedId.current = b.id;
+                      }}
+                      onPasteLink={(url) => actions.addLinkAfter(b.id, url)}
+                      onCaret={ensureVisible}
+                      isLast={lastBlock?.id === b.id}
+                      onEmptyBlur={() => {
+                        // пустой абзац посреди записи не нужен — убираем (последний оставляем для письма)
+                        if (lastBlock && lastBlock.id !== b.id) deleteBlock(db, b.id);
+                      }}
+                    />
+                );
+                if (row.blocks.length === 1) return one(row.blocks[0]);
+                // ряд фото: рядом, каждое своей ширины
+                return (
+                  <View key={row.id} style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start' }}>
+                    {row.blocks.map((b) => (
+                      <View key={b.id} style={{ flex: 1 }}>
+                        {one(b)}
+                      </View>
+                    ))}
+                  </View>
+                );
+              }}
             />
 
             {/* записи, которые ссылаются сюда через [[Название]] */}

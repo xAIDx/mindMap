@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { GrowingTextInput } from '../GrowingTextInput';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -32,6 +32,9 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
     setOpen(false);
     setDrawing(true);
   };
+  // ПК: фото не выше ~70% окна — вертикальный скриншот целиком помещается на экран
+  const { height: winH } = useWindowDimensions();
+  const maxW = Platform.OS === 'web' ? Math.round(winH * 0.7 * shownRatio) + 16 : undefined;
   return (
     <View className="items-center">
       <View
@@ -42,6 +45,7 @@ export function ImageBlock({ block, onChange }: { block: Block; onChange: (data:
       <View
         style={{
           width: '100%',
+          maxWidth: maxW,
           borderRadius: 8,
           // ночью чуть приглушаем, чтобы не слепила
           backgroundColor: PAPER.dark ? '#DDD7C9' : '#fff',
