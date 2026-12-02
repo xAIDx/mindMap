@@ -1,0 +1,35 @@
+# Сборка mindMap для Mac на сервере GitHub (там macOS).
+# Запуск: на github.com → вкладка Actions → «Сборка для Mac» → Run workflow.
+# Готовый .dmg — внизу страницы запуска, в разделе Artifacts.
+name: Сборка для Mac
+
+on: workflow_dispatch
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Библиотеки приложения
+        run: npm ci
+
+      - name: Библиотеки ПК-версии (Electron)
+        run: npm ci
+        working-directory: desktop
+
+      - name: Собрать .dmg
+        run: npm run desktop:build:mac
+        env:
+          # платной подписи Apple нет — собираем без неё
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Выложить .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: mindMap-mac
+          path: desktop/release/*.dmg

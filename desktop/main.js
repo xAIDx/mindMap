@@ -1,4 +1,4 @@
-// mindMap для Windows: окно Electron, внутри — та же программа, что на телефоне (веб-сборка из папки app/).
+// mindMap для Windows и Mac: окно Electron, внутри — та же программа, что на телефоне (веб-сборка из папки app/).
 // Страница открывается по адресу app://mindmap/ — так у неё есть своё постоянное хранилище (база SQLite)
 // и нужные заголовки безопасности, без которых SQLite в браузере не работает.
 const { app, BrowserWindow, ipcMain, Menu, protocol, net, shell } = require('electron');
@@ -9,7 +9,10 @@ const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, 'app');
 const HOME = 'app://mindmap/';
 // запустили вместе с Windows — открываемся свёрнутыми в панель задач, а не на весь экран
-const STARTED_AT_LOGIN = process.argv.includes('--at-login');
+const IS_MAC = process.platform === 'darwin';
+const STARTED_AT_LOGIN = IS_MAC
+  ? app.getLoginItemSettings().wasOpenedAtLogin // на Mac аргументы при автозапуске не передаются
+  : process.argv.includes('--at-login');
 
 // ---- запуск вместе с Windows ----
 function setAutoStart(on) {
@@ -88,9 +91,14 @@ function createWindow() {
   return win;
 }
 
-// английское меню Electron (File, Edit, View…) не нужно: иначе оно выскакивает по Alt.
-// Ctrl+C / Ctrl+V / Ctrl+Z в Windows работают и без него
-Menu.setApplicationMenu(null);
+// Windows: английское меню Electron (File, Edit, View…) не нужно — иначе оно выскакивает по Alt,
+// а Ctrl+C / Ctrl+V / Ctrl+Z работают и без него.
+// Mac: меню вверху экрана обязательно — без него не работают ⌘C, ⌘V, ⌘Z и ⌘Q
+Menu.setApplicationMenu(
+  IS_MAC
+    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+    : null
+);
 
 app.whenReady().then(() => {
   protocol.handle('app', async (req) => {

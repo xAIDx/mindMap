@@ -15,7 +15,8 @@
     "update": "eas update --channel preview --environment preview --platform android",
     "desktop:export": "expo export -p web --output-dir desktop/app --clear",
     "desktop": "npm run desktop:export && npm --prefix desktop start",
-    "desktop:build": "npm run desktop:export && npm --prefix desktop run dist"
+    "desktop:build": "npm run desktop:export && npm --prefix desktop run dist",
+    "desktop:build:mac": "npm run desktop:export && npm --prefix desktop run dist:mac"
   },
   "dependencies": {
     "@expo-google-fonts/caveat": "^0.4.2",
